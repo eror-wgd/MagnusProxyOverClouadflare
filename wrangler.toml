@@ -1,0 +1,8 @@
+name = "magnus-proxy"
+main = "worker-obfuscated.js"
+compatibility_date = "2026-01-01"
+
+# اختیاری: اتصال دیتابیس KV
+# [[kv_namespaces]]
+# binding = "PROXY_KV"
+# id = "YOUR_KV_NAMESPACE_ID"
