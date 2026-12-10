@@ -10,8 +10,8 @@ import { generateWorkerBundle } from './utils/workerGenerator';
 
 type ActiveSection = 'preview' | 'configure' | 'code' | 'vault';
 
-const STORAGE_CONFIG_KEY = 'magnus_active_config_v2';
-const STORAGE_VAULT_KEY = 'magnus_saved_profiles_v2';
+const STORAGE_CONFIG_KEY = 'magnus_active_config_v3';
+const STORAGE_VAULT_KEY = 'magnus_saved_profiles_v3';
 
 function createDefaultConfig(): ProxyConfig {
   return {
@@ -21,14 +21,11 @@ function createDefaultConfig(): ProxyConfig {
     secretType: 'ee',
     secretHex: generateRandomHex(16),
     fakeTlsDomain: 'cloudflare.com',
-    adminToken: generateRandomHex(6),
     cfAccountId: '',
     cfApiToken: '',
     cfWorkerName: 'magnus-proxy',
     cfKvNamespaceId: '',
-    startInDeployerMode: true,
     xorKey: generateXorKey(24),
-    obfuscationMode: 'cf-safe',
   };
 }
 

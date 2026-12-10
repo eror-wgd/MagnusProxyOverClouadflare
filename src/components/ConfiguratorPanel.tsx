@@ -7,7 +7,6 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  KeyRound,
   RefreshCw,
   Rocket,
   Save,
@@ -18,16 +17,15 @@ import {
   CLOUDFLARE_HTTPS_PORTS,
   CloudflarePort,
   GeneratedWorkerBundle,
-  ObfuscationMode,
   ProxyConfig,
   SecretType,
 } from '../types/proxy';
 import {
+  buildCloudflareTokenUrl,
   buildFinalSecret,
   buildTelegramProxyLinks,
   detectAddressKind,
   generateRandomHex,
-  generateXorKey,
 } from '../utils/network';
 
 interface ConfiguratorPanelProps {
@@ -47,7 +45,6 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
   onGoToCode,
   onGoToPreview,
 }) => {
-  const [showAdminToken, setShowAdminToken] = useState(false);
   const [showCfToken, setShowCfToken] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [qrSvg, setQrSvg] = useState<string>('');
@@ -211,17 +208,16 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Main Configuration Column */}
       <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6 space-y-6">
-        {/* Section 01 */}
+        {/* Section 01: Proxy Address, Port & Secret */}
         <div>
           <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                ۰۱. پیکربندی پایه Magnus
+                ۰۱. مشخصات پروکسی (آدرس، پورت کلادفلر و سکرت)
               </h2>
               <p className="text-xs text-slate-500 mt-1">
-                نام پروکسی، توکن مدیریت جهت ویرایش بعدی و حالت نمایش اولیه هنگام باز کردن ورکر
+                آدرس دلخواه (IPv4، IPv6 یا دامنه) وارد کنید و پورت را از میان پورت‌های کلادفلر انتخاب نمایید.
               </p>
             </div>
             <button
@@ -234,116 +230,44 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                عنوان پروکسی
-              </label>
-              <input
-                type="text"
-                value={config.proxyName}
-                onChange={(e) => updateField('proxyName', e.target.value)}
-                placeholder="Magnus Proxy"
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                توکن دسترسی مدیریت (Admin Token)
-              </label>
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <input
-                    type={showAdminToken ? 'text' : 'password'}
-                    dir="ltr"
-                    value={config.adminToken}
-                    onChange={(e) => updateField('adminToken', e.target.value)}
-                    placeholder="حداقل ۴ کاراکتر"
-                    className="w-full pl-9 pr-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowAdminToken((v) => !v)}
-                    aria-label="نمایش یا مخفی کردن توکن مدیریت"
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  >
-                    {showAdminToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => updateField('adminToken', generateRandomHex(6))}
-                  className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  تولید
-                </button>
-              </div>
-            </div>
-
-            <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                رفتار نمای اول ورکر کلادفلر
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => updateField('startInDeployerMode', true)}
-                  className={`px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                    config.startInDeployerMode
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  نمای اول: دیپلویر (دریافت اطلاعات و سپس قفل شدن)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => updateField('startInDeployerMode', false)}
-                  className={`px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                    !config.startInDeployerMode
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  نمای نهایی: نمایش مستقیم صفحه ساده پروکسی
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Section 02: Flexible Address & Cloudflare Ports */}
-        <div className="pt-6 border-t border-slate-200">
-          <h2 className="text-base font-bold text-slate-900 mb-1">
-            ۰۲. آدرس دلخواه (IPv4 / IPv6 / دامنه) و پورت کلادفلر
-          </h2>
-          <p className="text-xs text-slate-500 mb-4">
-            هر مقدار دلخواه (آدرس IPv4، IPv6 یا دامنه) وارد کنید و پورت را از میان پورت‌های پشتیبانی‌شده کلادفلر انتخاب نمایید.
-          </p>
-
           <div className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                آدرس سرور (Address)
-              </label>
-              <input
-                type="text"
-                dir="ltr"
-                value={config.address}
-                onChange={(e) => updateField('address', e.target.value)}
-                placeholder="185.143.234.10 یا 2a01:4f8:c012:abcd::1 یا proxy.domain.com"
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
-              />
-              <p className={`text-xs mt-1 ${addrKind === 'empty' ? 'text-red-600' : 'text-slate-500'}`}>
-                {addrKindLabel}
-              </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  عنوان پروکسی
+                </label>
+                <input
+                  type="text"
+                  value={config.proxyName}
+                  onChange={(e) => updateField('proxyName', e.target.value)}
+                  placeholder="Magnus Proxy"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  آدرس سرور (Address)
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={config.address}
+                  onChange={(e) => updateField('address', e.target.value)}
+                  placeholder="185.143.234.10 یا 2a01:4f8::1"
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
+                />
+                <p className={`text-xs mt-1 ${addrKind === 'empty' ? 'text-red-600' : 'text-slate-500'}`}>
+                  {addrKindLabel}
+                </p>
+              </div>
             </div>
 
+            {/* Cloudflare Ports */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="block text-xs font-semibold text-slate-700">
-                  انتخاب پورت رسمی کلادفلر
+                  پورت کلادفلر
                 </label>
                 <span className="text-xs font-mono tabular-nums text-sky-700 font-semibold">
                   پورت انتخابی: {config.port}
@@ -394,107 +318,139 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                 </div>
               </div>
             </div>
-          </div>
-        </div>
 
-        {/* Section 03: MTProto Secret */}
-        <div className="pt-6 border-t border-slate-200">
-          <h2 className="text-base font-bold text-slate-900 mb-1">
-            ۰۳. مقدار سکرت تلگرام (MTProto Secret)
-          </h2>
-          <p className="text-xs text-slate-500 mb-4">
-            ساخت سکرت ۳۲ کاراکتری استاندارد، Random Padding (dd) یا Fake-TLS (ee)
-          </p>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                نوع سکرت
-              </label>
-              <select
-                value={config.secretType}
-                onChange={(e) => updateField('secretType', e.target.value as SecretType)}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-sky-600"
-              >
-                <option value="ee">Fake-TLS (پیشوند ee — پیشنهادی)</option>
-                <option value="dd">Random Padding (پیشوند dd)</option>
-                <option value="standard">استاندارد (۳۲ کاراکتر Hex)</option>
-              </select>
-            </div>
-
-            {config.secretType === 'ee' && (
+            {/* Secret */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  دامنه Fake-TLS (SNI)
+                  نوع سکرت
                 </label>
-                <input
-                  type="text"
-                  dir="ltr"
-                  value={config.fakeTlsDomain}
-                  onChange={(e) => updateField('fakeTlsDomain', e.target.value)}
-                  placeholder="cloudflare.com"
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
-                />
+                <select
+                  value={config.secretType}
+                  onChange={(e) => updateField('secretType', e.target.value as SecretType)}
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-sky-600"
+                >
+                  <option value="ee">Fake-TLS (پیشوند ee — پیشنهادی)</option>
+                  <option value="dd">Random Padding (پیشوند dd)</option>
+                  <option value="standard">استاندارد (۳۲ کاراکتر Hex)</option>
+                </select>
               </div>
-            )}
 
-            <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                کلید پایه سکرت (۳۲ کاراکتر Hex)
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  dir="ltr"
-                  maxLength={32}
-                  value={config.secretHex}
-                  onChange={(e) =>
-                    updateField(
-                      'secretHex',
-                      e.target.value.replace(/[^0-9a-fA-F]/g, '').toLowerCase()
-                    )
-                  }
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
-                />
-                <button
-                  type="button"
-                  onClick={() => updateField('secretHex', generateRandomHex(16))}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  تولید سکرت جدید
-                </button>
-              </div>
-              {!secretValid && (
-                <p className="text-xs text-red-600 mt-1">
-                  کلید پایه باید دقیقاً ۳۲ کاراکتر هگزادسیمال (0-9 و a-f) باشد.
-                </p>
+              {config.secretType === 'ee' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    دامنه Fake-TLS (SNI)
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={config.fakeTlsDomain}
+                    onChange={(e) => updateField('fakeTlsDomain', e.target.value)}
+                    placeholder="cloudflare.com"
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
+                  />
+                </div>
               )}
-              <div className="mt-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between gap-3">
-                <span className="text-xs text-slate-500 whitespace-nowrap">سکرت نهایی:</span>
-                <code dir="ltr" className="text-xs font-mono text-slate-800 truncate flex-1 text-left">
-                  {finalSecret}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(finalSecret, 'finalSecret')}
-                  className="text-xs text-sky-700 hover:text-sky-800 font-medium whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {copiedKey === 'finalSecret' ? 'کپی شد' : 'کپی'}
-                </button>
+
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  کلید پایه سکرت (۳۲ کاراکتر Hex)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    dir="ltr"
+                    maxLength={32}
+                    value={config.secretHex}
+                    onChange={(e) =>
+                      updateField(
+                        'secretHex',
+                        e.target.value.replace(/[^0-9a-fA-F]/g, '').toLowerCase()
+                      )
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => updateField('secretHex', generateRandomHex(16))}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    تولید سکرت جدید
+                  </button>
+                </div>
+                {!secretValid && (
+                  <p className="text-xs text-red-600 mt-1">
+                    کلید پایه باید دقیقاً ۳۲ کاراکتر هگزادسیمال (0-9 و a-f) باشد.
+                  </p>
+                )}
+                <div className="mt-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between gap-3">
+                  <span className="text-xs text-slate-500 whitespace-nowrap">سکرت نهایی:</span>
+                  <code dir="ltr" className="text-xs font-mono text-slate-800 truncate flex-1 text-left">
+                    {finalSecret}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(finalSecret, 'finalSecret')}
+                    className="text-xs text-sky-700 hover:text-sky-800 font-medium whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {copiedKey === 'finalSecret' ? 'کپی شد' : 'کپی'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Section 04: Tokens for DB creation & Worker Read/Edit */}
+        {/* Section 02: Auto-Token Links & Cloudflare Credentials */}
         <div className="pt-6 border-t border-slate-200">
           <h2 className="text-base font-bold text-slate-900 mb-1">
-            ۰۴. توکن ساخت دیتابیس و دسترسی خواندن/ویرایش ورکر
+            ۰۲. ساخت خودکار توکن‌های کلادفلر و دیپلوی
           </h2>
           <p className="text-xs text-slate-500 mb-4">
-            در صورت نیاز به ساخت خودکار دیتابیس (KV یا D1) و یا خواندن و ویرایش ورکر، توکن‌های کلادفلر را اینجا یا در نمای اول ورکر وارد کنید.
+            روی لینک هر توکن کلیک کنید تا صفحه کلادفلر با دسترسی‌های مورد نیاز باز شود؛ فقط کافیست تولید توکن را تأیید کنید.
           </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-5">
+            <a
+              href={buildCloudflareTokenUrl('full', config.cfAccountId)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-between gap-2 p-3 border border-sky-200 bg-sky-50/70 rounded-xl hover:bg-sky-100/80 transition-colors"
+            >
+              <div>
+                <div className="text-xs font-bold text-sky-900">توکن کامل (پیشنهادی)</div>
+                <div className="text-[11px] text-sky-700 mt-0.5">ورکر + دیتابیس KV و D1</div>
+              </div>
+              <ExternalLink className="w-4 h-4 text-sky-700 shrink-0" />
+            </a>
+
+            <a
+              href={buildCloudflareTokenUrl('database', config.cfAccountId)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-between gap-2 p-3 border border-slate-200 bg-slate-50 rounded-xl hover:bg-slate-100 transition-colors"
+            >
+              <div>
+                <div className="text-xs font-bold text-slate-900">توکن ساخت دیتابیس</div>
+                <div className="text-[11px] text-slate-600 mt-0.5">دسترسی KV و D1 Edit</div>
+              </div>
+              <ExternalLink className="w-4 h-4 text-slate-600 shrink-0" />
+            </a>
+
+            <a
+              href={buildCloudflareTokenUrl('worker', config.cfAccountId)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-between gap-2 p-3 border border-slate-200 bg-slate-50 rounded-xl hover:bg-slate-100 transition-colors"
+            >
+              <div>
+                <div className="text-xs font-bold text-slate-900">توکن ورکر</div>
+                <div className="text-[11px] text-slate-600 mt-0.5">خواندن و ویرایش ورکر</div>
+              </div>
+              <ExternalLink className="w-4 h-4 text-slate-600 shrink-0" />
+            </a>
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -521,7 +477,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                   dir="ltr"
                   value={config.cfApiToken}
                   onChange={(e) => updateField('cfApiToken', e.target.value)}
-                  placeholder="ساخت دیتابیس KV/D1 و خواندن/ویرایش ورکر"
+                  placeholder="توکن تولیدشده را وارد کنید"
                   className="w-full pl-9 pr-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
                 />
                 <button
@@ -551,29 +507,16 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                شناسه دیتابیس KV / D1 (اختیاری)
+                شناسه دیتابیس KV (اختیاری)
               </label>
               <input
                 type="text"
                 dir="ltr"
                 value={config.cfKvNamespaceId}
                 onChange={(e) => updateField('cfKvNamespaceId', e.target.value)}
-                placeholder="در صورت نیاز با توکن بالا خودکار ساخته می‌شود"
+                placeholder="در صورت خالی بودن خودکار ساخته می‌شود"
                 className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
               />
-            </div>
-          </div>
-
-          <div className="mt-4 p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 space-y-1.5">
-            <div className="font-semibold text-slate-800">
-              دسترسی‌های پیشنهادی برای API Token (جهت ساخت دیتابیس و خواندن/ویرایش ورکر):
-            </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px]" dir="ltr">
-              <span>Account · Workers KV Storage · Edit</span>
-              <span>·</span>
-              <span>Account · D1 · Edit</span>
-              <span>·</span>
-              <span>Account · Workers Scripts · Edit</span>
             </div>
           </div>
 
@@ -647,61 +590,6 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
               )}
             </div>
           )}
-        </div>
-
-        {/* Section 05: XOR / Base64 */}
-        <div className="pt-6 border-t border-slate-200">
-          <h2 className="text-base font-bold text-slate-900 mb-1">
-            ۰۵. مبهم‌سازی ورکر (XOR + Base64)
-          </h2>
-          <p className="text-xs text-slate-500 mb-4">
-            رمزگذاری کل کدها و قالب‌های ورکر با کلید XOR و تبدیل به Base64
-          </p>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                حالت مبهم‌سازی
-              </label>
-              <select
-                value={config.obfuscationMode}
-                onChange={(e) =>
-                  updateField('obfuscationMode', e.target.value as ObfuscationMode)
-                }
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-sky-600"
-              >
-                <option value="cf-safe">
-                  CF-Safe XOR/Base64 (سازگار ۱۰۰٪ با کلادفلر ورکر)
-                </option>
-                <option value="full-xor">
-                  Full-Envelope XOR/Base64 (نیازمند unsafe-eval)
-                </option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                کلید XOR
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  dir="ltr"
-                  value={config.xorKey}
-                  onChange={(e) => updateField('xorKey', e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
-                />
-                <button
-                  type="button"
-                  onClick={() => updateField('xorKey', generateXorKey(24))}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  کلید جدید
-                </button>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Check, Copy, Lock, RefreshCw, RotateCcw } from 'lucide-react';
+import { Check, Copy, ExternalLink, Pencil, RefreshCw, RotateCcw } from 'lucide-react';
 import {
   CLOUDFLARE_HTTP_PORTS,
   CLOUDFLARE_HTTPS_PORTS,
@@ -10,6 +10,7 @@ import {
   SecretType,
 } from '../types/proxy';
 import {
+  buildCloudflareTokenUrl,
   buildFinalSecret,
   buildTelegramProxyLinks,
   generateRandomHex,
@@ -29,17 +30,11 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
   onSyncConfig,
   onSaveProfile,
 }) => {
-  const [stage, setStage] = useState<'deployer' | 'ready'>(
-    config.startInDeployerMode ? 'deployer' : 'ready'
-  );
+  const [stage, setStage] = useState<'deployer' | 'ready'>('deployer');
   const [draft, setDraft] = useState<ProxyConfig>(config);
   const [formError, setFormError] = useState<string | null>(null);
   const [qrSvg, setQrSvg] = useState('');
   const [copiedField, setCopiedField] = useState<string | null>(null);
-
-  const [unlockOpen, setUnlockOpen] = useState(false);
-  const [unlockToken, setUnlockToken] = useState('');
-  const [unlockError, setUnlockError] = useState<string | null>(null);
 
   useEffect(() => {
     setDraft(config);
@@ -91,10 +86,6 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
     e.preventDefault();
     setFormError(null);
 
-    if (!draft.adminToken || draft.adminToken.trim().length < 4) {
-      setFormError('وارد کردن توکن مدیریت (حداقل ۴ کاراکتر) الزامی است.');
-      return;
-    }
     if (!draft.address.trim() || /\s/.test(draft.address.trim())) {
       setFormError('لطفاً یک آدرس معتبر (IPv4، IPv6 یا دامنه بدون فاصله) وارد کنید.');
       return;
@@ -111,18 +102,6 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
     onSyncConfig(draft);
     onSaveProfile(draft.proxyName);
     setStage('ready');
-  };
-
-  const handleUnlock = (e: React.FormEvent) => {
-    e.preventDefault();
-    setUnlockError(null);
-    if (unlockToken.trim() !== draft.adminToken.trim()) {
-      setUnlockError('توکن مدیریت اشتباه است.');
-      return;
-    }
-    setUnlockOpen(false);
-    setUnlockToken('');
-    setStage('deployer');
   };
 
   const workerHost = `${(draft.cfWorkerName || 'magnus-proxy').toLowerCase()}.workers.dev`;
@@ -172,13 +151,13 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
                 Magnus · دیپلویر پروکسی تلگرام
               </h3>
               <p className="text-xs text-slate-500 mt-1">
-                نمای اول ورکر کلادفلر: آدرس دلخواه، پورت کلادفلر، سکرت و در صورت نیاز توکن ساخت دیتابیس یا ویرایش ورکر را ثبت کنید.
+                آدرس دلخواه، پورت کلادفلر، سکرت و در صورت نیاز توکن ساخت دیتابیس یا خواندن/ویرایش ورکر را وارد کنید.
               </p>
             </div>
 
             <form onSubmit={handleSubmitDeployer} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
+                <div className="md:col-span-2">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     عنوان پروکسی
                   </label>
@@ -187,19 +166,6 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
                     value={draft.proxyName}
                     onChange={(e) => setDraft({ ...draft, proxyName: e.target.value })}
                     className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    توکن مدیریت (برای ویرایش بعدی)
-                  </label>
-                  <input
-                    type="password"
-                    dir="ltr"
-                    value={draft.adminToken}
-                    onChange={(e) => setDraft({ ...draft, adminToken: e.target.value })}
-                    className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
                     required
                   />
                 </div>
@@ -309,6 +275,41 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
                   </div>
                 </div>
 
+                <div className="md:col-span-2 pt-2 border-t border-slate-200 space-y-2">
+                  <div className="text-xs font-bold text-slate-800">
+                    ساخت خودکار API Token کلادفلر (با دسترسی‌های آماده)
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={buildCloudflareTokenUrl('full', draft.cfAccountId)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-lg hover:bg-sky-100"
+                    >
+                      توکن کامل (ورکر + دیتابیس)
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <a
+                      href={buildCloudflareTokenUrl('database', draft.cfAccountId)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-lg hover:bg-sky-100"
+                    >
+                      توکن ساخت دیتابیس (KV / D1)
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <a
+                      href={buildCloudflareTokenUrl('worker', draft.cfAccountId)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-lg hover:bg-sky-100"
+                    >
+                      توکن خواندن و ویرایش ورکر
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Cloudflare Account ID
@@ -331,7 +332,7 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
                     dir="ltr"
                     value={draft.cfApiToken}
                     onChange={(e) => setDraft({ ...draft, cfApiToken: e.target.value })}
-                    placeholder="ساخت دیتابیس KV/D1 یا ویرایش ورکر"
+                    placeholder="توکن تولیدشده را وارد کنید"
                     className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg text-left"
                   />
                 </div>
@@ -483,56 +484,12 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                setUnlockError(null);
-                setUnlockOpen(true);
-              }}
+              onClick={() => setStage('deployer')}
               className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-800 underline pt-1 cursor-pointer"
             >
-              <Lock className="w-3 h-3" />
+              <Pencil className="w-3 h-3" />
               ایجاد تغییر در پروکسی
             </button>
-
-            {unlockOpen && (
-              <div className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4">
-                <form
-                  onSubmit={handleUnlock}
-                  className="w-full max-w-sm bg-white border border-slate-200 rounded-xl p-5 text-right space-y-3"
-                >
-                  <h4 className="text-sm font-bold text-slate-900">
-                    احراز هویت برای ویرایش پروکسی
-                  </h4>
-                  <p className="text-xs text-slate-500">
-                    توکن مدیریت را وارد کنید تا وارد فرم ویرایش و تاریخچه توکن‌ها شوید.
-                  </p>
-                  <input
-                    type="password"
-                    dir="ltr"
-                    value={unlockToken}
-                    onChange={(e) => setUnlockToken(e.target.value)}
-                    placeholder="Admin Token"
-                    className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg text-left"
-                    autoFocus
-                  />
-                  {unlockError && <p className="text-xs text-red-600">{unlockError}</p>}
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="submit"
-                      className="flex-1 py-2 px-3 bg-sky-600 text-white text-xs font-semibold rounded-lg hover:bg-sky-700 cursor-pointer"
-                    >
-                      تأیید و ویرایش
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUnlockOpen(false)}
-                      className="py-2 px-3 border border-slate-200 text-slate-700 text-xs font-medium rounded-lg hover:bg-slate-50 cursor-pointer"
-                    >
-                      انصراف
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
           </div>
         )}
       </div>

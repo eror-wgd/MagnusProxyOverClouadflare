@@ -92,7 +92,7 @@ export const SavedVaultPanel: React.FC<SavedVaultPanelProps> = ({
             اطلاعات و توکن‌های ذخیره‌شده قبلی (Magnus Vault)
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            ذخیره‌سازی توکن‌های دیتابیس/ورکر، سکرت‌ها، آدرس‌ها و پورت‌های کلادفلر برای استفاده مجدد
+            ذخیره‌سازی توکن‌های کلادفلر، سکرت‌ها، آدرس‌ها و پورت‌های کلادفلر برای استفاده مجدد
           </p>
         </div>
 
@@ -174,7 +174,7 @@ export const SavedVaultPanel: React.FC<SavedVaultPanelProps> = ({
                 <th className="py-2.5 px-3 font-semibold">عنوان / ورکر</th>
                 <th className="py-2.5 px-3 font-semibold">آدرس</th>
                 <th className="py-2.5 px-3 font-semibold">پورت</th>
-                <th className="py-2.5 px-3 font-semibold">توکن‌ها (CF / Admin)</th>
+                <th className="py-2.5 px-3 font-semibold">توکن کلادفلر</th>
                 <th className="py-2.5 px-3 font-semibold">تاریخ</th>
                 <th className="py-2.5 px-3 font-semibold text-left">عملیات</th>
               </tr>
@@ -200,22 +200,14 @@ export const SavedVaultPanel: React.FC<SavedVaultPanelProps> = ({
                     <td className="py-3 px-3 font-mono text-[11px] text-slate-600" dir="ltr">
                       <div className="flex items-center justify-end gap-2">
                         <span>
-                          CF:{' '}
                           {isRevealed
                             ? item.config.cfApiToken || '—'
                             : maskSecretValue(item.config.cfApiToken)}
                         </span>
-                        <span>·</span>
-                        <span>
-                          ADM:{' '}
-                          {isRevealed
-                            ? item.config.adminToken || '—'
-                            : maskSecretValue(item.config.adminToken, 2)}
-                        </span>
                         <button
                           type="button"
                           onClick={() => setRevealedId(isRevealed ? null : item.id)}
-                          aria-label="نمایش توکن‌ها"
+                          aria-label="نمایش توکن"
                           className="text-slate-400 hover:text-slate-700 cursor-pointer"
                         >
                           {isRevealed ? (

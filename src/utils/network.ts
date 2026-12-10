@@ -114,3 +114,51 @@ export function maskSecretValue(val: string, visibleEnd = 4): string {
   if (val.length <= visibleEnd + 4) return '•'.repeat(val.length);
   return `${val.slice(0, 4)}${'•'.repeat(Math.min(12, val.length - 4 - visibleEnd))}${val.slice(-visibleEnd)}`;
 }
+
+export type CloudflareTokenPurpose = 'full' | 'database' | 'worker';
+
+export function buildCloudflareTokenUrl(
+  purpose: CloudflareTokenPurpose,
+  accountId?: string
+): string {
+  const cleanAcc = accountId?.trim();
+  const accScope = cleanAcc && /^[a-fA-F0-9]{32}$/.test(cleanAcc) ? cleanAcc : '*';
+
+  const permissionsByPurpose: Record<
+    CloudflareTokenPurpose,
+    { name: string; keys: Array<{ key: string; type: 'read' | 'edit' }> }
+  > = {
+    full: {
+      name: 'Magnus Proxy Full Token (Worker + DB)',
+      keys: [
+        { key: 'workers_scripts', type: 'edit' },
+        { key: 'workers_kv_storage', type: 'edit' },
+        { key: 'd1', type: 'edit' },
+        { key: 'account_settings', type: 'read' },
+      ],
+    },
+    database: {
+      name: 'Magnus Database Token (KV + D1)',
+      keys: [
+        { key: 'workers_kv_storage', type: 'edit' },
+        { key: 'd1', type: 'edit' },
+      ],
+    },
+    worker: {
+      name: 'Magnus Worker Token (Read + Edit)',
+      keys: [
+        { key: 'workers_scripts', type: 'edit' },
+        { key: 'account_settings', type: 'read' },
+      ],
+    },
+  };
+
+  const spec = permissionsByPurpose[purpose];
+  const params = new URLSearchParams({
+    permissionGroupKeys: JSON.stringify(spec.keys),
+    accountId: accScope,
+    name: spec.name,
+  });
+
+  return `https://dash.cloudflare.com/profile/api-tokens?${params.toString()}`;
+}

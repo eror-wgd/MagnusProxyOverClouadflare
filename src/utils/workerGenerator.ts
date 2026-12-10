@@ -5,9 +5,14 @@ import {
   GeneratedWorkerBundle,
   ProxyConfig,
 } from '../types/proxy';
-import { buildFinalSecret, isValidIPv6, stripIPv6Brackets } from './network';
+import {
+  buildCloudflareTokenUrl,
+  buildFinalSecret,
+  isValidIPv6,
+  stripIPv6Brackets,
+} from './network';
 import { WORKER_INLINE_QR_JS } from './workerQrInline';
-import { createCfSafeObfuscatedBundle, createFullXorEnvelope } from './xorObfuscator';
+import { createCfSafeObfuscatedBundle } from './xorObfuscator';
 
 function buildDeployerHtml(): string {
   const httpsOptions = CLOUDFLARE_HTTPS_PORTS.map(
@@ -16,6 +21,10 @@ function buildDeployerHtml(): string {
   const httpOptions = CLOUDFLARE_HTTP_PORTS.map(
     (p) => `<option value="${p}">${p} (HTTP)</option>`
   ).join('');
+
+  const fullTokenUrl = buildCloudflareTokenUrl('full');
+  const dbTokenUrl = buildCloudflareTokenUrl('database');
+  const workerTokenUrl = buildCloudflareTokenUrl('worker');
 
   return `<!doctype html>
 <html lang="fa" dir="rtl">
@@ -39,12 +48,15 @@ function buildDeployerHtml(): string {
   input:focus,select:focus{border-color:var(--accent)}
   .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;direction:ltr;text-align:left}
   .row{display:flex;gap:8px;align-items:center}
-  .btn{border:1px solid var(--border);background:#fff;color:var(--text);padding:9px 14px;border-radius:9px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+  .btn{border:1px solid var(--border);background:#fff;color:var(--text);padding:9px 14px;border-radius:9px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;text-decoration:none}
   .btn:hover{background:#f8fafc}
   .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
   .btn-primary:hover{background:var(--accent-hover)}
   .section-title{font-size:13px;font-weight:700;margin:18px 0 10px;padding-top:16px;border-top:1px solid var(--border);color:#1e293b}
   .hint{font-size:11px;color:var(--muted);margin-top:4px}
+  .token-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .token-link{display:inline-flex;align-items:center;gap:6px;padding:7px 11px;border:1px solid #bae6fd;background:#f0f9ff;color:#0369a1;border-radius:8px;font-size:11px;font-weight:600;text-decoration:none}
+  .token-link:hover{background:#e0f2fe}
   .msg{padding:10px 12px;border-radius:9px;font-size:13px;margin-top:14px;display:none}
   .msg.err{display:block;background:#fef2f2;border:1px solid #fecaca;color:var(--err)}
   .msg.ok{display:block;background:#f0fdf4;border:1px solid #bbf7d0;color:var(--ok)}
@@ -58,29 +70,23 @@ function buildDeployerHtml(): string {
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
       <div>
-        <h1 id="pageTitle">Magnus · راه‌اندازی دیپلویر پروکسی تلگرام</h1>
+        <h1 id="pageTitle">Magnus · دیپلویر پروکسی تلگرام</h1>
         <p class="sub">آدرس، پورت کلادفلر، سکرت و در صورت نیاز توکن ساخت دیتابیس یا خواندن/ویرایش ورکر را وارد کنید.</p>
       </div>
-      <button type="button" class="btn" id="cancelEditBtn" style="display:none">بازگشت به صفحه پروکسی</button>
+      <a href="/" class="btn" id="cancelEditBtn" style="display:none">بازگشت به صفحه پروکسی</a>
     </div>
 
     <form id="deployForm">
       <div class="grid">
-        <div>
+        <div class="full">
           <label for="proxyName">عنوان پروکسی</label>
           <input id="proxyName" type="text" placeholder="Magnus Proxy" required />
         </div>
-        <div>
-          <label for="adminToken">توکن مدیریت (برای ویرایش بعدی پروکسی)</label>
-          <input id="adminToken" type="password" class="mono" placeholder="حداقل ۴ کاراکتر" required />
-        </div>
-
-        <div class="full section-title">مشخصات پروکسی (آدرس دلخواه و پورت کلادفلر)</div>
 
         <div>
           <label for="address">آدرس سرور (IPv4، IPv6 یا دامنه دلخواه)</label>
-          <input id="address" type="text" class="mono" placeholder="185.143.234.10 یا 2a01:4f8::1 یا domain.com" required />
-          <div class="hint" id="addrHint">هر مقدار معتبری از IPv4، IPv6 یا دامنه قابل ثبت است.</div>
+          <input id="address" type="text" class="mono" placeholder="185.143.234.10 یا 2a01:4f8::1" required />
+          <div class="hint">هر مقدار معتبری از IPv4، IPv6 یا دامنه قابل ثبت است.</div>
         </div>
 
         <div>
@@ -93,7 +99,7 @@ function buildDeployerHtml(): string {
               ${httpOptions}
             </optgroup>
           </select>
-          <div class="hint">فقط پورت‌های رسمی پشتیبانی‌شده کلادفلر</div>
+          <div class="hint">انتخاب منحصراً از پورت‌های کلادفلر</div>
         </div>
 
         <div>
@@ -119,23 +125,32 @@ function buildDeployerHtml(): string {
           <div class="hint mono" id="finalSecretPreview"></div>
         </div>
 
-        <div class="full section-title">توکن ساخت دیتابیس و دسترسی خواندن/ویرایش ورکر (اختیاری)</div>
+        <div class="full section-title">توکن ساخت دیتابیس و خواندن/ویرایش ورکر کلادفلر</div>
+
+        <div class="full">
+          <div class="hint" style="margin-top:0">با کلیک روی هر لینک، صفحه ساخت توکن کلادفلر با دسترسی‌های آماده باز می‌شود و فقط باید تولید توکن را تأیید کنید:</div>
+          <div class="token-links">
+            <a id="linkFullTok" class="token-link" href="${fullTokenUrl}" target="_blank" rel="noopener noreferrer">ساخت خودکار توکن کامل (ورکر + دیتابیس)</a>
+            <a id="linkDbTok" class="token-link" href="${dbTokenUrl}" target="_blank" rel="noopener noreferrer">ساخت خودکار توکن دیتابیس (KV / D1)</a>
+            <a id="linkWorkerTok" class="token-link" href="${workerTokenUrl}" target="_blank" rel="noopener noreferrer">ساخت خودکار توکن خواندن و ویرایش ورکر</a>
+          </div>
+        </div>
 
         <div>
           <label for="cfAccountId">Cloudflare Account ID</label>
-          <input id="cfAccountId" type="text" class="mono" placeholder="برای ساخت دیتابیس KV یا ویرایش ورکر" />
+          <input id="cfAccountId" type="text" class="mono" placeholder="اختیاری - ۳۲ کاراکتر" />
         </div>
         <div>
           <label for="cfApiToken">Cloudflare API Token</label>
-          <input id="cfApiToken" type="password" class="mono" placeholder="KV:Edit / D1:Edit / Workers Scripts:Edit" />
+          <input id="cfApiToken" type="password" class="mono" placeholder="توکن ساخته‌شده را اینجا وارد کنید" />
         </div>
         <div>
           <label for="cfWorkerName">نام ورکر (Worker Name)</label>
           <input id="cfWorkerName" type="text" class="mono" placeholder="magnus-proxy" />
         </div>
         <div>
-          <label for="cfKvNamespaceId">شناسه دیتابیس KV / D1 (اختیاری)</label>
-          <input id="cfKvNamespaceId" type="text" class="mono" placeholder="در صورت نیاز با توکن بالا خودکار ساخته می‌شود" />
+          <label for="cfKvNamespaceId">شناسه دیتابیس KV (اختیاری)</label>
+          <input id="cfKvNamespaceId" type="text" class="mono" placeholder="در صورت خالی بودن خودکار ساخته می‌شود" />
         </div>
       </div>
 
@@ -143,7 +158,7 @@ function buildDeployerHtml(): string {
 
       <div class="row" style="margin-top:18px;justify-content:space-between">
         <button type="submit" class="btn btn-primary" id="saveBtn">ثبت و نمایش صفحه نهایی پروکسی</button>
-        <span class="hint">توکن‌ها و تنظیمات قبلی در تاریخچه نگهداری می‌شوند.</span>
+        <span class="hint">توکن‌ها و تنظیمات قبلی ذخیره می‌شوند.</span>
       </div>
     </form>
 
@@ -157,7 +172,6 @@ function buildDeployerHtml(): string {
 <script>
 (function(){
   var init = window.__DEPLOYER_INIT__ || {};
-  var editSessionToken = init.editSessionToken || '';
   var form = document.getElementById('deployForm');
   var statusMsg = document.getElementById('statusMsg');
 
@@ -207,7 +221,6 @@ function buildDeployerHtml(): string {
     if(d.cfApiToken !== undefined) document.getElementById('cfApiToken').value = d.cfApiToken;
     if(d.cfWorkerName !== undefined) document.getElementById('cfWorkerName').value = d.cfWorkerName;
     if(d.cfKvNamespaceId !== undefined) document.getElementById('cfKvNamespaceId').value = d.cfKvNamespaceId;
-    if(d.adminToken) document.getElementById('adminToken').value = d.adminToken;
     updateSecretPreview();
   }
 
@@ -219,13 +232,7 @@ function buildDeployerHtml(): string {
 
   if(init.isEditing){
     document.getElementById('pageTitle').textContent = 'Magnus · ویرایش تنظیمات پروکسی';
-    var admInput = document.getElementById('adminToken');
-    admInput.required = false;
-    admInput.placeholder = 'برای حفظ توکن فعلی خالی بگذارید';
     document.getElementById('cancelEditBtn').style.display = 'inline-block';
-    document.getElementById('cancelEditBtn').addEventListener('click', function(){
-      location.href = '/';
-    });
   }
 
   var localVault = [];
@@ -272,8 +279,6 @@ function buildDeployerHtml(): string {
 
     var payload = {
       proxyName: document.getElementById('proxyName').value.trim(),
-      adminToken: document.getElementById('adminToken').value,
-      editSessionToken: editSessionToken,
       address: document.getElementById('address').value.trim(),
       port: Number(document.getElementById('port').value),
       secretType: document.getElementById('secretType').value,
@@ -355,13 +360,7 @@ function buildReadyHtml(): string {
   .btn:hover{background:#f8fafc}
   .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
   .btn-primary:hover{background:var(--accent-hover)}
-  .edit-link{margin-top:16px;background:none;border:0;color:var(--muted);font-size:12px;cursor:pointer;text-decoration:underline}
-  .modal-bg{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;align-items:center;justify-content:center;padding:16px}
-  .modal-bg.open{display:flex}
-  .modal{width:100%;max-width:360px;background:#fff;border-radius:14px;padding:20px;border:1px solid var(--border);text-align:right}
-  .modal h2{margin:0 0 8px;font-size:15px}
-  .modal input{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:9px;font-size:13px;margin:10px 0;direction:ltr}
-  .err{color:#dc2626;font-size:12px;margin-bottom:8px;display:none}
+  .edit-link{display:inline-block;margin-top:16px;color:var(--muted);font-size:12px;text-decoration:underline}
 </style>
 </head>
 <body>
@@ -395,20 +394,7 @@ function buildReadyHtml(): string {
     <button id="copyUrlBtn" type="button" class="btn">کپی لینک پروکسی</button>
   </div>
 
-  <button type="button" class="edit-link" id="openEditBtn">ایجاد تغییر در پروکسی</button>
-</div>
-
-<div class="modal-bg" id="unlockModal">
-  <div class="modal">
-    <h2>احراز هویت برای ویرایش پروکسی</h2>
-    <p style="margin:0;font-size:12px;color:#64748b">توکن مدیریت را وارد کنید تا وارد صفحه ویرایش و تاریخچه توکن‌ها شوید.</p>
-    <input type="password" id="unlockTokenInput" placeholder="Admin Token" />
-    <div class="err" id="unlockErr"></div>
-    <div style="display:flex;gap:8px">
-      <button type="button" class="btn btn-primary" id="confirmUnlockBtn">تأیید و ویرایش</button>
-      <button type="button" class="btn" id="closeModalBtn">انصراف</button>
-    </div>
-  </div>
+  <a class="edit-link" href="/?edit=1">ایجاد تغییر در پروکسی</a>
 </div>
 
 <script>
@@ -450,33 +436,6 @@ function buildReadyHtml(): string {
   document.getElementById('copyUrlBtn').addEventListener('click', function(){
     copyTxt(httpsUrl, this);
   });
-
-  var modal = document.getElementById('unlockModal');
-  document.getElementById('openEditBtn').addEventListener('click', function(){
-    modal.classList.add('open');
-    document.getElementById('unlockTokenInput').focus();
-  });
-  document.getElementById('closeModalBtn').addEventListener('click', function(){
-    modal.classList.remove('open');
-  });
-  document.getElementById('confirmUnlockBtn').addEventListener('click', async function(){
-    var tok = document.getElementById('unlockTokenInput').value;
-    var errEl = document.getElementById('unlockErr');
-    errEl.style.display = 'none';
-    try{
-      var res = await fetch('/api/unlock', {
-        method:'POST',
-        headers:{'content-type':'application/json'},
-        body: JSON.stringify({ adminToken: tok })
-      });
-      var data = await res.json();
-      if(!res.ok || !data.ok) throw new Error(data.error || 'توکن نامعتبر است');
-      location.href = '/?edit=' + encodeURIComponent(data.editSessionToken);
-    }catch(e){
-      errEl.textContent = e.message;
-      errEl.style.display = 'block';
-    }
-  });
 })();
 </script>
 </body>
@@ -495,7 +454,7 @@ export function generateWorkerBundle(config: ProxyConfig): GeneratedWorkerBundle
   );
 
   const seedObj = {
-    configured: !config.startInDeployerMode,
+    configured: false,
     proxyName: config.proxyName || 'Magnus Proxy',
     address: normalizedAddress,
     port: Number(config.port) || 443,
@@ -512,21 +471,17 @@ export function generateWorkerBundle(config: ProxyConfig): GeneratedWorkerBundle
     DEPLOYER_HTML: buildDeployerHtml(),
     READY_HTML: buildReadyHtml(),
     SEED_JSON: JSON.stringify(seedObj),
-    DEFAULT_ADMIN: config.adminToken || '',
     CACHE_URL: 'https://magnus-proxy.internal/state-v1',
     KV_KEY: 'magnus_proxy_state_v1',
     CF_API_BASE: 'https://api.cloudflare.com/client/v4',
     KV_TITLE: 'magnus-proxy-kv',
     ROUTE_SETUP: '/api/setup',
-    ROUTE_UNLOCK: '/api/unlock',
     ROUTE_STATUS: '/api/status',
     CT_HTML: 'text/html; charset=utf-8',
     CT_JSON: 'application/json; charset=utf-8',
     ERR_INVALID_ADDR: 'آدرس سرور نمی‌تواند خالی باشد.',
     ERR_INVALID_PORT: 'پورت انتخاب‌شده جزو پورت‌های مجاز کلادفلر نیست.',
     ERR_INVALID_SECRET: 'مقدار کلید پایه سکرت باید ۳۲ کاراکتر Hex معتبر باشد.',
-    ERR_ADMIN_REQ: 'وارد کردن توکن مدیریت (حداقل ۴ کاراکتر) الزامی است.',
-    ERR_UNAUTHORIZED: 'توکن مدیریت اشتباه است.',
     SEED_MARKER: 'window.__DEPLOYER_INIT__=',
     PUBLIC_MARKER: 'window.__PROXY_PUBLIC__=',
     BODY_CLOSE: '</body>',
@@ -538,9 +493,6 @@ export function generateWorkerBundle(config: ProxyConfig): GeneratedWorkerBundle
     S: (key: string) => string,
     id: (name: string) => string
   ): string => {
-    const fnSha = id('sha256Hex');
-    const fnXorEnc = id('xorEnc');
-    const fnXorDec = id('xorDec');
     const fnHexUtf8 = id('strToHex');
     const fnLoadState = id('loadState');
     const fnSaveState = id('saveState');
@@ -552,35 +504,6 @@ export function generateWorkerBundle(config: ProxyConfig): GeneratedWorkerBundle
 
     return `
 const ${cfPortsVar} = ${cfPortsLiteral};
-
-async function ${fnSha}(txt) {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
-  return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
-}
-
-function ${fnXorEnc}(plain, key) {
-  if (!plain) return '';
-  const tb = new TextEncoder().encode(plain);
-  const kb = new TextEncoder().encode(key || 'magnus');
-  const out = new Uint8Array(tb.length);
-  for (let i = 0; i < tb.length; i++) out[i] = tb[i] ^ kb[i % kb.length];
-  let bin = '';
-  for (let i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
-  return btoa(bin);
-}
-
-function ${fnXorDec}(b64, key) {
-  if (!b64) return '';
-  try {
-    const bin = atob(b64);
-    const kb = new TextEncoder().encode(key || 'magnus');
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i) ^ kb[i % kb.length];
-    return new TextDecoder().decode(out);
-  } catch {
-    return '';
-  }
-}
 
 function ${fnHexUtf8}(s) {
   return Array.from(new TextEncoder().encode(s), b => b.toString(16).padStart(2, '0')).join('');
@@ -659,12 +582,8 @@ async function ${fnLoadState}(env) {
     if (cached) return await cached.json();
   } catch {}
   const seed = JSON.parse(${S('SEED_JSON')});
-  const defAdmin = ${S('DEFAULT_ADMIN')};
-  const adminHash = defAdmin ? await ${fnSha}(defAdmin) : '';
   return {
-    configured: Boolean(seed.configured),
-    adminTokenHash: adminHash,
-    unlockSalt: 'v1',
+    configured: false,
     proxy: {
       name: seed.proxyName,
       address: seed.address,
@@ -677,8 +596,7 @@ async function ${fnLoadState}(env) {
     credentials: {
       cfAccountId: seed.cfAccountId || '',
       cfWorkerName: seed.cfWorkerName || '',
-      cfKvNamespaceId: seed.cfKvNamespaceId || '',
-      cfApiTokenEnc: ''
+      cfKvNamespaceId: seed.cfKvNamespaceId || ''
     },
     history: []
   };
@@ -714,40 +632,8 @@ export default {
       return ${fnJson}({ configured: state.configured, proxy: state.proxy });
     }
 
-    if (url.pathname === ${S('ROUTE_UNLOCK')} && request.method === 'POST') {
-      const body = await request.json().catch(() => ({}));
-      const tok = String(body.adminToken || '');
-      const hash = await ${fnSha}(tok);
-      if (!state.adminTokenHash || hash !== state.adminTokenHash) {
-        return ${fnJson}({ ok: false, error: ${S('ERR_UNAUTHORIZED')} }, 403);
-      }
-      const session = await ${fnSha}(state.adminTokenHash + ':' + (state.unlockSalt || 'v1'));
-      const decryptedCf = (state.credentials && state.credentials.cfApiTokenEnc)
-        ? ${fnXorDec}(state.credentials.cfApiTokenEnc, tok)
-        : '';
-      return ${fnJson}({ ok: true, editSessionToken: session, cfApiToken: decryptedCf });
-    }
-
     if (url.pathname === ${S('ROUTE_SETUP')} && request.method === 'POST') {
       const body = await request.json().catch(() => ({}));
-      const adminToken = String(body.adminToken || '').trim();
-      const editSession = String(body.editSessionToken || '');
-      if (state.configured) {
-        const expectedSession = await ${fnSha}(state.adminTokenHash + ':' + (state.unlockSalt || 'v1'));
-        const directHash = adminToken ? await ${fnSha}(adminToken) : '';
-        const okAuth = (directHash && directHash === state.adminTokenHash) ||
-                       (editSession && editSession === expectedSession);
-        if (!okAuth) {
-          return ${fnJson}({ ok: false, error: ${S('ERR_UNAUTHORIZED')} }, 403);
-        }
-      }
-
-      if (!state.configured && (!adminToken || adminToken.length < 4)) {
-        return ${fnJson}({ ok: false, error: ${S('ERR_ADMIN_REQ')} }, 400);
-      }
-      if (adminToken && adminToken.length < 4) {
-        return ${fnJson}({ ok: false, error: ${S('ERR_ADMIN_REQ')} }, 400);
-      }
 
       let address = String(body.address || '').trim();
       if (address.startsWith('[') && address.endsWith(']')) {
@@ -791,11 +677,8 @@ export default {
       }
 
       const rawCfToken = String(body.cfApiToken || '').trim();
-      const nextAdminHash = adminToken ? await ${fnSha}(adminToken) : state.adminTokenHash;
       const nextState = {
         configured: true,
-        adminTokenHash: nextAdminHash,
-        unlockSalt: crypto.randomUUID(),
         proxy: {
           name: String(body.proxyName || 'Magnus Proxy').trim(),
           address,
@@ -808,8 +691,7 @@ export default {
         credentials: {
           cfAccountId: String(body.cfAccountId || '').trim(),
           cfWorkerName: String(body.cfWorkerName || '').trim(),
-          cfKvNamespaceId: String(body.cfKvNamespaceId || '').trim(),
-          cfApiTokenEnc: rawCfToken ? ${fnXorEnc}(rawCfToken, adminToken || editSession) : (state.credentials ? state.credentials.cfApiTokenEnc : '')
+          cfKvNamespaceId: String(body.cfKvNamespaceId || '').trim()
         },
         history: prevHistory
       };
@@ -818,16 +700,11 @@ export default {
       return ${fnJson}({ ok: true, kvNamespaceId: resolvedKv });
     }
 
-    const editParam = url.searchParams.get('edit');
-    const expectedEdit = state.adminTokenHash
-      ? await ${fnSha}(state.adminTokenHash + ':' + (state.unlockSalt || 'v1'))
-      : '';
-    const isAuthorizedEdit = Boolean(state.configured && editParam && expectedEdit && editParam === expectedEdit);
-    if (!state.configured || isAuthorizedEdit) {
+    const isEdit = url.searchParams.get('edit') === '1';
+    if (!state.configured || isEdit) {
       const seed = JSON.parse(${S('SEED_JSON')});
       const initPayload = {
-        isEditing: isAuthorizedEdit,
-        editSessionToken: isAuthorizedEdit ? editParam : '',
+        isEditing: Boolean(state.configured && isEdit),
         name: (state.proxy && state.proxy.name) || seed.proxyName,
         address: (state.proxy && state.proxy.address) || seed.address,
         port: (state.proxy && state.proxy.port) || seed.port,
@@ -856,10 +733,7 @@ export default {
   );
   const readableCode = `// Magnus (MagnusProxyOverClouadflare) — Cloudflare Worker Deployer & Telegram Proxy\n${readableBody.trim()}\n`;
 
-  const obfResult =
-    config.obfuscationMode === 'full-xor'
-      ? createFullXorEnvelope(readableCode, config.xorKey)
-      : createCfSafeObfuscatedBundle(strings, buildWorkerLogic, config.xorKey);
+  const obfResult = createCfSafeObfuscatedBundle(strings, buildWorkerLogic, config.xorKey);
 
   const workerSlug =
     (config.cfWorkerName || 'magnus-proxy')
@@ -871,29 +745,36 @@ export default {
     `main = "worker-obfuscated.js"`,
     `compatibility_date = "2026-01-01"`,
     ``,
-    `# اختیاری: در صورت نیاز به دیتابیس KV کلادفلر`,
+    `# اختیاری: اتصال دیتابیس KV`,
     `# [[kv_namespaces]]`,
     `# binding = "PROXY_KV"`,
     `# id = "${config.cfKvNamespaceId || 'YOUR_KV_NAMESPACE_ID'}"`,
   ].join('\n');
 
   const readmeMd = [
-    `# Magnus (MagnusProxyOverClouadflare)`,
+    `# Magnus — دیپلویر ورکر پروکسی تلگرام روی کلادفلر`,
     ``,
     `مخزن گیت‌هاب: \`https://github.com/eror-wgd/MagnusProxyOverClouadflare\``,
     ``,
-    `## ویژگی‌ها`,
-    `- **ورکر دو مرحله‌ای (Deployer ← Ready Proxy)**:`,
-    `  - **نمای اول**: دریافت توکن مدیریت، توکن‌های کلادفلر (برای ساخت خودکار دیتابیس KV یا خواندن/ویرایش ورکر)، آدرس دلخواه (IPv4 / IPv6 / دامنه)، پورت کلادفلر و سکرت تلگرام.`,
-    `  - **نمای نهایی**: نمایش تنها یک صفحه ساده با لینک آماده تلگرام، کد QR، کپی سریع، افزودن مستقیم به تلگرام و دکمه ویرایش پروکسی.`,
-    `- **پورت‌های مجاز کلادفلر**: HTTPS (\`443, 2053, 2083, 2087, 2096, 8443\`) و HTTP (\`80, 8080, 8880, 2052, 2082, 2086, 2095\`).`,
-    `- **نسخه مبهم‌سازی‌شده (XOR + Base64)**: فایل \`worker-obfuscated.js\` بدون استفاده از \`eval\` و کاملاً سازگار با Cloudflare Workers.`,
-    `- **ذخیره اطلاعات قبلی**: نگهداری توکن‌ها و تنظیمات قبلی در تاریخچه برای بازیابی سریع.`,
+    `## روش ۱: راه‌اندازی سریع در پنل کلادفلر (بدون نصب ابزار)`,
+    `1. فایل \`worker-obfuscated.js\` (نسخه مبهم‌سازی‌شده XOR/Base64) را دانلود کنید.`,
+    `2. وارد داشبورد کلادفلر ← **Workers & Pages** ← **Create** ← **Create Worker** شوید.`,
+    `3. نام ورکر (مثلاً \`${workerSlug}\`) را وارد کرده و **Deploy** را بزنید.`,
+    `4. روی **Edit code** بزنید، کد فایل \`worker-obfuscated.js\` را جایگزین کنید و دوباره **Deploy** را بزنید.`,
     ``,
-    `## نصب و دیپلوی`,
+    `## روش ۲: راه‌اندازی با Wrangler (خط فرمان)`,
     `\`\`\`bash`,
+    `git clone https://github.com/eror-wgd/MagnusProxyOverClouadflare.git`,
+    `cd MagnusProxyOverClouadflare`,
+    `npx wrangler login`,
     `npx wrangler deploy worker-obfuscated.js`,
     `\`\`\``,
+    ``,
+    `## مراحل استفاده پس از دیپلوی`,
+    `1. **نمای اول (دیپلویر):** آدرس دلخواه (IPv4، IPv6 یا دامنه)، پورت مجاز کلادفلر (\`443, 2053, 2083, 2087, 2096, 8443\` یا \`80, 8080, 8880, 2052, 2082, 2086, 2095\`) و سکرت تلگرام را وارد کنید.`,
+    `2. **ساخت توکن کلادفلر (اختیاری):** در صورت نیاز به ساخت دیتابیس KV یا خواندن/ویرایش ورکر، روی لینک‌های ساخت خودکار توکن کلیک کرده و در کلادفلر تأیید کنید.`,
+    `3. **نمای نهایی (صفحه آماده):** پس از ثبت، تنها صفحه ساده پروکسی با کد QR، کپی لینک و افزودن مستقیم به تلگرام نمایش داده می‌شود.`,
+    `4. **ویرایش و بازیابی:** با کلیک روی «ایجاد تغییر در پروکسی» می‌توانید مقادیر را تغییر دهید یا توکن‌ها و تنظیمات قبلی را بازیابی کنید.`,
   ].join('\n');
 
   return {
