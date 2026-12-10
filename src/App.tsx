@@ -5,20 +5,18 @@ import { ConfiguratorPanel } from './components/ConfiguratorPanel';
 import { LiveWorkerPreview } from './components/LiveWorkerPreview';
 import { SavedVaultPanel } from './components/SavedVaultPanel';
 import { ProxyConfig, SavedProfile } from './types/proxy';
-import { generateRandomHex, generateXorKey } from './utils/network';
+import { generateRandomHex, generateXorKey, isValidCloudflarePort } from './utils/network';
 import { generateWorkerBundle } from './utils/workerGenerator';
 
-type ActiveSection = 'configure' | 'preview' | 'code' | 'vault';
+type ActiveSection = 'preview' | 'configure' | 'code' | 'vault';
 
-const STORAGE_CONFIG_KEY = 'cf_tg_active_config_v1';
-const STORAGE_VAULT_KEY = 'cf_tg_saved_profiles_v1';
+const STORAGE_CONFIG_KEY = 'magnus_active_config_v2';
+const STORAGE_VAULT_KEY = 'magnus_saved_profiles_v2';
 
 function createDefaultConfig(): ProxyConfig {
   return {
-    proxyName: 'پروکسی تلگرام کلادفلر',
-    addressMode: 'dual',
-    ipv4Address: '185.143.234.10',
-    ipv6Address: '2a01:4f8:c012:abcd::1',
+    proxyName: 'Magnus Proxy',
+    address: '185.143.234.10',
     port: 443,
     secretType: 'ee',
     secretHex: generateRandomHex(16),
@@ -26,7 +24,7 @@ function createDefaultConfig(): ProxyConfig {
     adminToken: generateRandomHex(6),
     cfAccountId: '',
     cfApiToken: '',
-    cfWorkerName: 'tg-proxy-deployer',
+    cfWorkerName: 'magnus-proxy',
     cfKvNamespaceId: '',
     startInDeployerMode: true,
     xorKey: generateXorKey(24),
@@ -35,16 +33,21 @@ function createDefaultConfig(): ProxyConfig {
 }
 
 export default function App() {
-  const [section, setSection] = useState<ActiveSection>('configure');
+  const [section, setSection] = useState<ActiveSection>('preview');
 
   const [config, setConfig] = useState<ProxyConfig>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_CONFIG_KEY);
       if (raw) {
-        return { ...createDefaultConfig(), ...JSON.parse(raw) };
+        const parsed = JSON.parse(raw);
+        const merged = { ...createDefaultConfig(), ...parsed };
+        if (!isValidCloudflarePort(merged.port)) {
+          merged.port = 443;
+        }
+        return merged;
       }
     } catch {
-      // ignore storage errors
+      // ignore
     }
     return createDefaultConfig();
   });
@@ -91,7 +94,7 @@ export default function App() {
     const newEntry: SavedProfile = {
       id: `${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
       savedAt: new Date().toISOString(),
-      label: label || config.proxyName || 'پروکسی ذخیره‌شده',
+      label: label || config.proxyName || 'Magnus Proxy',
       config: { ...config },
       deployedUrl,
     };
@@ -100,7 +103,9 @@ export default function App() {
   };
 
   const handleLoadProfile = (loaded: ProxyConfig) => {
-    setConfig({ ...createDefaultConfig(), ...loaded });
+    const merged = { ...createDefaultConfig(), ...loaded };
+    if (!isValidCloudflarePort(merged.port)) merged.port = 443;
+    setConfig(merged);
     setSection('configure');
     showNotice('پیکربندی و توکن‌های انتخاب‌شده بارگذاری شد.');
   };
@@ -138,23 +143,22 @@ export default function App() {
   };
 
   const navItems: Array<{ id: ActiveSection; label: string }> = [
-    { id: 'configure', label: 'پیکربندی و دیپلوی' },
-    { id: 'preview', label: 'پیش‌نمایش زنده ورکر' },
-    { id: 'code', label: 'کد و مبهم‌سازی' },
+    { id: 'preview', label: 'پیش‌نمایش دیپلویر ورکر' },
+    { id: 'configure', label: 'پیکربندی و دیپلوی کلادفلر' },
+    { id: 'code', label: 'فایل‌های ورکر (XOR/Base64)' },
     { id: 'vault', label: 'اطلاعات ذخیره‌شده' },
   ];
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      {/* Three-Zone Top Bar */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
           <button
             type="button"
-            onClick={() => setSection('configure')}
+            onClick={() => setSection('preview')}
             className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            دیپلویر ورکر تلگرام
+            Magnus · ماگنوس
           </button>
 
           <nav className="hidden md:flex items-center gap-6 h-full">
@@ -189,7 +193,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* Mobile navigation row */}
         <div className="md:hidden border-t border-slate-200 px-4 py-2 flex items-center gap-2 overflow-x-auto">
           {navItems.map((item) => (
             <button
@@ -215,6 +218,15 @@ export default function App() {
           </div>
         )}
 
+        {section === 'preview' && (
+          <LiveWorkerPreview
+            config={config}
+            profiles={profiles}
+            onSyncConfig={setConfig}
+            onSaveProfile={(lbl) => handleSaveProfile(lbl)}
+          />
+        )}
+
         {section === 'configure' && (
           <ConfiguratorPanel
             config={config}
@@ -222,15 +234,7 @@ export default function App() {
             onChange={setConfig}
             onSaveProfile={handleSaveProfile}
             onGoToCode={() => setSection('code')}
-          />
-        )}
-
-        {section === 'preview' && (
-          <LiveWorkerPreview
-            config={config}
-            profiles={profiles}
-            onSyncConfig={setConfig}
-            onSaveProfile={(lbl) => handleSaveProfile(lbl)}
+            onGoToPreview={() => setSection('preview')}
           />
         )}
 

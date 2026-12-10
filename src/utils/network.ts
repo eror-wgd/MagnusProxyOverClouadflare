@@ -1,4 +1,4 @@
-import { SecretType } from '../types/proxy';
+import { CLOUDFLARE_ALL_PORTS, CloudflarePort, SecretType } from '../types/proxy';
 
 export function isValidIPv4(ip: string): boolean {
   const trimmed = ip.trim();
@@ -52,13 +52,17 @@ export function isValidHostname(host: string): boolean {
   );
 }
 
-export function detectAddressKind(addr: string): 'ipv4' | 'ipv6' | 'domain' | 'invalid' {
+export function detectAddressKind(addr: string): 'ipv4' | 'ipv6' | 'domain' | 'custom' | 'empty' {
   const trimmed = addr.trim();
-  if (!trimmed) return 'invalid';
+  if (!trimmed) return 'empty';
   if (isValidIPv4(trimmed)) return 'ipv4';
   if (isValidIPv6(trimmed)) return 'ipv6';
   if (isValidHostname(trimmed)) return 'domain';
-  return 'invalid';
+  return 'custom';
+}
+
+export function isValidCloudflarePort(port: number): port is CloudflarePort {
+  return (CLOUDFLARE_ALL_PORTS as readonly number[]).includes(port);
 }
 
 export function generateRandomHex(byteLength = 16): string {

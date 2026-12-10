@@ -14,7 +14,9 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import {
-  AddressMode,
+  CLOUDFLARE_HTTP_PORTS,
+  CLOUDFLARE_HTTPS_PORTS,
+  CloudflarePort,
   GeneratedWorkerBundle,
   ObfuscationMode,
   ProxyConfig,
@@ -26,7 +28,6 @@ import {
   detectAddressKind,
   generateRandomHex,
   generateXorKey,
-  isValidIPv6,
 } from '../utils/network';
 
 interface ConfiguratorPanelProps {
@@ -35,6 +36,7 @@ interface ConfiguratorPanelProps {
   onChange: (next: ProxyConfig) => void;
   onSaveProfile: (label?: string, deployedUrl?: string) => void;
   onGoToCode: () => void;
+  onGoToPreview: () => void;
 }
 
 export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
@@ -43,11 +45,11 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
   onChange,
   onSaveProfile,
   onGoToCode,
+  onGoToPreview,
 }) => {
   const [showAdminToken, setShowAdminToken] = useState(false);
   const [showCfToken, setShowCfToken] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [previewStack, setPreviewStack] = useState<'ipv4' | 'ipv6'>('ipv4');
   const [qrSvg, setQrSvg] = useState<string>('');
 
   const [verifyLoading, setVerifyLoading] = useState(false);
@@ -71,30 +73,18 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
     config.fakeTlsDomain
   );
 
-  const activeServer =
-    config.addressMode === 'ipv6'
-      ? config.ipv6Address
-      : config.addressMode === 'dual' && previewStack === 'ipv6'
-      ? config.ipv6Address
-      : config.ipv4Address;
-
   const links = buildTelegramProxyLinks(
-    activeServer || '127.0.0.1',
-    config.port || 443,
+    config.address || '185.143.234.10',
+    config.port,
     finalSecret
   );
-
-  useEffect(() => {
-    if (config.addressMode === 'ipv6') setPreviewStack('ipv6');
-    else if (config.addressMode === 'ipv4') setPreviewStack('ipv4');
-  }, [config.addressMode]);
 
   useEffect(() => {
     let active = true;
     QRCode.toString(links.tgUrl, {
       type: 'svg',
       margin: 1,
-      width: 152,
+      width: 148,
       color: { dark: '#0f172a', light: '#ffffff' },
     })
       .then((svg) => {
@@ -118,7 +108,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
       setCopiedKey(key);
       setTimeout(() => setCopiedKey(null), 1500);
     } catch {
-      // ignore clipboard restrictions
+      // ignore
     }
   };
 
@@ -134,9 +124,18 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const ipv4Kind = detectAddressKind(config.ipv4Address);
-  const ipv4Valid = ipv4Kind === 'ipv4' || ipv4Kind === 'domain';
-  const ipv6Valid = isValidIPv6(config.ipv6Address);
+  const addrKind = detectAddressKind(config.address);
+  const addrKindLabel =
+    addrKind === 'ipv4'
+      ? 'تشخیص خودکار: آدرس IPv4'
+      : addrKind === 'ipv6'
+      ? 'تشخیص خودکار: آدرس IPv6'
+      : addrKind === 'domain'
+      ? 'تشخیص خودکار: دامنه (Hostname)'
+      : addrKind === 'custom'
+      ? 'مقدار دلخواه وارد شده'
+      : 'لطفاً یک آدرس IPv4، IPv6 یا دامنه وارد کنید';
+
   const secretValid = /^[0-9a-fA-F]{32}$/.test(config.secretHex);
 
   const handleVerifyToken = async () => {
@@ -179,7 +178,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
         body: JSON.stringify({
           accountId: config.cfAccountId,
           apiToken: config.cfApiToken,
-          workerName: config.cfWorkerName || 'tg-proxy-deployer',
+          workerName: config.cfWorkerName || 'magnus-proxy',
           scriptContent: bundle.obfuscatedCode,
           kvNamespaceId: config.cfKvNamespaceId,
           createKvIfMissing,
@@ -198,7 +197,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
         onSaveProfile(config.proxyName || config.cfWorkerName, data.workerUrl);
         setDeployResult({
           ok: true,
-          message: 'نسخه مبهم‌سازی‌شده ورکر با موفقیت روی کلادفلر دیپلوی شد و اطلاعات ذخیره گردید.',
+          message: 'نسخه مبهم‌سازی‌شده ورکر Magnus با موفقیت روی کلادفلر دیپلوی شد.',
           workerUrl: data.workerUrl,
           kvId: data.kvNamespaceId,
         });
@@ -216,13 +215,13 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
       <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6 space-y-6">
         {/* Section 01 */}
         <div>
-          <div className="flex items-center justify-between gap-4 mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                ۰۱. مشخصات ورکر و امنیت دسترسی
+                ۰۱. پیکربندی پایه Magnus
               </h2>
               <p className="text-xs text-slate-500 mt-1">
-                تعیین عنوان پروکسی، توکن مدیریت جهت ویرایش بعدی و نحوه نمایش اولیه ورکر
+                نام پروکسی، توکن مدیریت جهت ویرایش بعدی و حالت نمایش اولیه هنگام باز کردن ورکر
               </p>
             </div>
             <button
@@ -244,7 +243,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                 type="text"
                 value={config.proxyName}
                 onChange={(e) => updateField('proxyName', e.target.value)}
-                placeholder="مثلاً: پروکسی پرسرعت کلادفلر"
+                placeholder="Magnus Proxy"
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600"
               />
             </div>
@@ -274,8 +273,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => updateField('adminToken', generateRandomHex(8))}
-                  title="تولید توکن تصادفی"
+                  onClick={() => updateField('adminToken', generateRandomHex(6))}
                   className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   تولید
@@ -285,7 +283,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
 
             <div className="md:col-span-2">
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                نمای شروع ورکر پس از دیپلوی
+                رفتار نمای اول ورکر کلادفلر
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg">
                 <button
@@ -297,7 +295,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  نمای اول: فرم دیپلویر (دریافت اطلاعات و سپس قفل صفحه)
+                  نمای اول: دیپلویر (دریافت اطلاعات و سپس قفل شدن)
                 </button>
                 <button
                   type="button"
@@ -308,137 +306,86 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  نمای آماده: انتشار مستقیم صفحه پروکسی با مقادیر فعلی
+                  نمای نهایی: نمایش مستقیم صفحه ساده پروکسی
                 </button>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Section 02 */}
+        {/* Section 02: Flexible Address & Cloudflare Ports */}
         <div className="pt-6 border-t border-slate-200">
           <h2 className="text-base font-bold text-slate-900 mb-1">
-            ۰۲. آدرس سرور (IPv4 و IPv6) و پورت
+            ۰۲. آدرس دلخواه (IPv4 / IPv6 / دامنه) و پورت کلادفلر
           </h2>
           <p className="text-xs text-slate-500 mb-4">
-            پشتیبانی از IPv4، IPv6 یا هر دو به صورت هم‌زمان (Dual-Stack) برای اتصال تلگرام
+            هر مقدار دلخواه (آدرس IPv4، IPv6 یا دامنه) وارد کنید و پورت را از میان پورت‌های پشتیبانی‌شده کلادفلر انتخاب نمایید.
           </p>
 
           <div className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                حالت آدرس‌دهی
+                آدرس سرور (Address)
               </label>
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                {(
-                  [
-                    { id: 'ipv4', label: 'IPv4 / دامنه' },
-                    { id: 'ipv6', label: 'IPv6' },
-                    { id: 'dual', label: 'هر دو (IPv4 + IPv6)' },
-                  ] as Array<{ id: AddressMode; label: string }>
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => updateField('addressMode', m.id)}
-                    className={`flex-1 px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                      config.addressMode === m.id
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
+              <input
+                type="text"
+                dir="ltr"
+                value={config.address}
+                onChange={(e) => updateField('address', e.target.value)}
+                placeholder="185.143.234.10 یا 2a01:4f8:c012:abcd::1 یا proxy.domain.com"
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
+              />
+              <p className={`text-xs mt-1 ${addrKind === 'empty' ? 'text-red-600' : 'text-slate-500'}`}>
+                {addrKindLabel}
+              </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {(config.addressMode === 'ipv4' || config.addressMode === 'dual') && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    آدرس IPv4 یا دامنه
-                  </label>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={config.ipv4Address}
-                    onChange={(e) => updateField('ipv4Address', e.target.value)}
-                    placeholder="185.143.234.10"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
-                  />
-                  <p
-                    className={`text-xs mt-1 ${
-                      !config.ipv4Address
-                        ? 'text-slate-400'
-                        : ipv4Valid
-                        ? 'text-emerald-700'
-                        : 'text-red-600'
-                    }`}
-                  >
-                    {!config.ipv4Address
-                      ? 'آدرس IPv4 یا دامنه سرور را وارد کنید'
-                      : ipv4Valid
-                      ? `معتبر (${ipv4Kind === 'ipv4' ? 'IPv4' : 'دامنه'})`
-                      : 'فرمت IPv4 یا دامنه صحیح نیست'}
-                  </p>
-                </div>
-              )}
-
-              {(config.addressMode === 'ipv6' || config.addressMode === 'dual') && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    آدرس IPv6
-                  </label>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={config.ipv6Address}
-                    onChange={(e) => updateField('ipv6Address', e.target.value)}
-                    placeholder="2a01:4f8:c012:abcd::1"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
-                  />
-                  <p
-                    className={`text-xs mt-1 ${
-                      !config.ipv6Address
-                        ? 'text-slate-400'
-                        : ipv6Valid
-                        ? 'text-emerald-700'
-                        : 'text-red-600'
-                    }`}
-                  >
-                    {!config.ipv6Address
-                      ? 'آدرس IPv6 با یا بدون براکت پشتیبانی می‌شود'
-                      : ipv6Valid
-                      ? 'فرمت IPv6 معتبر است'
-                      : 'فرمت آدرس IPv6 نامعتبر است'}
-                  </p>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  پورت (Port)
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  انتخاب پورت رسمی کلادفلر
                 </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min={1}
-                    max={65535}
-                    dir="ltr"
-                    value={config.port}
-                    onChange={(e) => updateField('port', Number(e.target.value) || 443)}
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
-                  />
-                  {[443, 8443, 8888].map((p) => (
+                <span className="text-xs font-mono tabular-nums text-sky-700 font-semibold">
+                  پورت انتخابی: {config.port}
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-[11px] font-medium text-slate-500">
+                  پورت‌های HTTPS کلادفلر:
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {CLOUDFLARE_HTTPS_PORTS.map((p) => (
                     <button
                       key={p}
                       type="button"
-                      onClick={() => updateField('port', p)}
-                      className={`px-2.5 py-2 text-xs font-mono tabular-nums border rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      onClick={() => updateField('port', p as CloudflarePort)}
+                      className={`px-3 py-1.5 text-xs font-mono tabular-nums border rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                         config.port === p
-                          ? 'border-sky-600 bg-sky-50 text-sky-700 font-semibold'
-                          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                          ? 'border-sky-600 bg-sky-600 text-white font-semibold'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-[11px] font-medium text-slate-500">
+                  پورت‌های HTTP کلادفلر:
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {CLOUDFLARE_HTTP_PORTS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => updateField('port', p as CloudflarePort)}
+                      className={`px-3 py-1.5 text-xs font-mono tabular-nums border rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                        config.port === p
+                          ? 'border-sky-600 bg-sky-600 text-white font-semibold'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                       }`}
                     >
                       {p}
@@ -450,7 +397,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
           </div>
         </div>
 
-        {/* Section 03 */}
+        {/* Section 03: MTProto Secret */}
         <div className="pt-6 border-t border-slate-200">
           <h2 className="text-base font-bold text-slate-900 mb-1">
             ۰۳. مقدار سکرت تلگرام (MTProto Secret)
@@ -462,7 +409,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                نوع پروتکل سکرت
+                نوع سکرت
               </label>
               <select
                 value={config.secretType}
@@ -540,13 +487,13 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
           </div>
         </div>
 
-        {/* Section 04 */}
+        {/* Section 04: Tokens for DB creation & Worker Read/Edit */}
         <div className="pt-6 border-t border-slate-200">
           <h2 className="text-base font-bold text-slate-900 mb-1">
-            ۰۴. توکن‌ها و دسترسی‌های کلادفلر (Cloudflare Credentials)
+            ۰۴. توکن ساخت دیتابیس و دسترسی خواندن/ویرایش ورکر
           </h2>
           <p className="text-xs text-slate-500 mb-4">
-            برای دیپلوی مستقیم از اینجا یا ذخیره‌سازی پایدار تنظیمات در KV کلادفلر توسط خود ورکر
+            در صورت نیاز به ساخت خودکار دیتابیس (KV یا D1) و یا خواندن و ویرایش ورکر، توکن‌های کلادفلر را اینجا یا در نمای اول ورکر وارد کنید.
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -574,7 +521,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                   dir="ltr"
                   value={config.cfApiToken}
                   onChange={(e) => updateField('cfApiToken', e.target.value)}
-                  placeholder="API Token with Workers & KV Edit"
+                  placeholder="ساخت دیتابیس KV/D1 و خواندن/ویرایش ورکر"
                   className="w-full pl-9 pr-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
                 />
                 <button
@@ -597,21 +544,21 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                 dir="ltr"
                 value={config.cfWorkerName}
                 onChange={(e) => updateField('cfWorkerName', e.target.value)}
-                placeholder="tg-proxy-deployer"
+                placeholder="magnus-proxy"
                 className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                KV Namespace ID (اختیاری)
+                شناسه دیتابیس KV / D1 (اختیاری)
               </label>
               <input
                 type="text"
                 dir="ltr"
                 value={config.cfKvNamespaceId}
                 onChange={(e) => updateField('cfKvNamespaceId', e.target.value)}
-                placeholder="در صورت خالی بودن خودکار ایجاد می‌شود"
+                placeholder="در صورت نیاز با توکن بالا خودکار ساخته می‌شود"
                 className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600 text-left"
               />
             </div>
@@ -619,14 +566,14 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
 
           <div className="mt-4 p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 space-y-1.5">
             <div className="font-semibold text-slate-800">
-              دسترسی‌های مورد نیاز برای API Token کلادفلر:
+              دسترسی‌های پیشنهادی برای API Token (جهت ساخت دیتابیس و خواندن/ویرایش ورکر):
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px]" dir="ltr">
-              <span>Account · Workers Scripts · Edit</span>
-              <span>·</span>
               <span>Account · Workers KV Storage · Edit</span>
               <span>·</span>
-              <span>Account · Account Settings · Read</span>
+              <span>Account · D1 · Edit</span>
+              <span>·</span>
+              <span>Account · Workers Scripts · Edit</span>
             </div>
           </div>
 
@@ -638,7 +585,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                 onChange={(e) => setCreateKvIfMissing(e.target.checked)}
                 className="rounded border-slate-300 text-sky-600 focus:ring-sky-600"
               />
-              ایجاد و اتصال خودکار KV Namespace هنگام دیپلوی
+              ساخت خودکار دیتابیس KV در صورت خالی بودن شناسه
             </label>
 
             <div className="flex items-center gap-2">
@@ -659,7 +606,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-sky-600 text-white rounded-lg hover:bg-sky-700 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Rocket className="w-3.5 h-3.5" />
-                {deployLoading ? 'در حال دیپلوی...' : 'دیپلوی مستقیم نسخه مبهم به کلادفلر'}
+                {deployLoading ? 'در حال دیپلوی...' : 'دیپلوی نسخه مبهم روی کلادفلر'}
               </button>
             </div>
           </div>
@@ -702,13 +649,13 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
           )}
         </div>
 
-        {/* Section 05 */}
+        {/* Section 05: XOR / Base64 */}
         <div className="pt-6 border-t border-slate-200">
           <h2 className="text-base font-bold text-slate-900 mb-1">
-            ۰۵. موتور مبهم‌سازی (XOR + Base64)
+            ۰۵. مبهم‌سازی ورکر (XOR + Base64)
           </h2>
           <p className="text-xs text-slate-500 mb-4">
-            رمزگذاری رشته‌ها، قالب‌های HTML و مسیرهای ورکر با کلید XOR و Base64
+            رمزگذاری کل کدها و قالب‌های ورکر با کلید XOR و تبدیل به Base64
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -724,17 +671,17 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-sky-600"
               >
                 <option value="cf-safe">
-                  CF-Safe XOR/Base64 (سازگار ۱۰۰٪ با کلادفلر ورکر - بدون eval)
+                  CF-Safe XOR/Base64 (سازگار ۱۰۰٪ با کلادفلر ورکر)
                 </option>
                 <option value="full-xor">
-                  Full-Envelope XOR/Base64 (بسته یکپارچه - نیازمند unsafe-eval)
+                  Full-Envelope XOR/Base64 (نیازمند unsafe-eval)
                 </option>
               </select>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                کلید رمزگذاری XOR
+                کلید XOR
               </label>
               <div className="flex items-center gap-2">
                 <input
@@ -758,46 +705,15 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
         </div>
       </div>
 
-      {/* Side Output Summary Column */}
+      {/* Side Summary Column */}
       <aside className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
         <div>
-          <h3 className="text-sm font-bold text-slate-900">خروجی آماده پروکسی و فایل ورکر</h3>
+          <h3 className="text-sm font-bold text-slate-900">خروجی آماده Magnus</h3>
           <p className="text-xs text-slate-500 mt-1">
-            {config.addressMode === 'dual'
-              ? 'پشتیبانی هم‌زمان IPv4 و IPv6'
-              : config.addressMode === 'ipv6'
-              ? 'حالت IPv6'
-              : 'حالت IPv4 / دامنه'}{' '}
-            · پورت <span className="font-mono tabular-nums">{config.port}</span>
+            پورت کلادفلر <span className="font-mono tabular-nums">{config.port}</span> ·{' '}
+            <span className="font-mono">{config.cfWorkerName || 'magnus-proxy'}</span>
           </p>
         </div>
-
-        {config.addressMode === 'dual' && (
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setPreviewStack('ipv4')}
-              className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                previewStack === 'ipv4'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              IPv4
-            </button>
-            <button
-              type="button"
-              onClick={() => setPreviewStack('ipv6')}
-              className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                previewStack === 'ipv6'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              IPv6
-            </button>
-          </div>
-        )}
 
         <div className="flex justify-center py-2">
           {qrSvg ? (
@@ -814,7 +730,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
 
         <div className="border-t border-slate-200 pt-4 space-y-2.5 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-slate-500">آدرس سرور</span>
+            <span className="text-slate-500">آدرس</span>
             <span dir="ltr" className="font-mono text-slate-900 truncate max-w-[190px]">
               {links.normalizedServer || '—'}
             </span>
@@ -826,7 +742,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-slate-500">تعداد بلوک‌های رمزگذاری‌شده</span>
+            <span className="text-slate-500">بلوک‌های رمزگذاری‌شده</span>
             <span className="font-mono tabular-nums text-slate-900">
               {bundle.stats.encryptedChunks}
             </span>
@@ -854,7 +770,7 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5" />
-                کپی لینک پروکسی (t.me)
+                کپی لینک پروکسی
               </>
             )}
           </button>
@@ -878,13 +794,22 @@ export const ConfiguratorPanel: React.FC<ConfiguratorPanelProps> = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onGoToCode}
-            className="w-full text-center text-xs text-sky-700 hover:underline pt-1 cursor-pointer"
-          >
-            مشاهده کد ورکر و بررسی رمزگشایی XOR/Base64
-          </button>
+          <div className="flex items-center justify-between pt-1 text-xs">
+            <button
+              type="button"
+              onClick={onGoToPreview}
+              className="text-sky-700 hover:underline cursor-pointer"
+            >
+              تست پیش‌نمایش ورکر
+            </button>
+            <button
+              type="button"
+              onClick={onGoToCode}
+              className="text-sky-700 hover:underline cursor-pointer"
+            >
+              مشاهده کد و رمزگشایی
+            </button>
+          </div>
         </div>
       </aside>
     </div>

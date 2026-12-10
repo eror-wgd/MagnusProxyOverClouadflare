@@ -10,7 +10,7 @@ interface CodeInspectorPanelProps {
   onUpdateXorKey: (nextKey: string) => void;
 }
 
-type CodeTab = 'obfuscated' | 'readable' | 'wrangler';
+type CodeTab = 'obfuscated' | 'readable' | 'wrangler' | 'readme';
 
 export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
   config,
@@ -20,7 +20,6 @@ export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
   const [activeTab, setActiveTab] = useState<CodeTab>('obfuscated');
   const [copied, setCopied] = useState(false);
 
-  // Interactive XOR/Base64 Sandbox
   const [testInput, setTestInput] = useState('tg://proxy?server=185.143.234.10&port=443');
   const testEncoded = xorBase64Encode(testInput, config.xorKey);
   const testDecoded = xorBase64Decode(testEncoded, config.xorKey);
@@ -30,14 +29,18 @@ export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
       ? bundle.obfuscatedCode
       : activeTab === 'readable'
       ? bundle.readableCode
-      : bundle.wranglerToml;
+      : activeTab === 'wrangler'
+      ? bundle.wranglerToml
+      : bundle.readmeMd;
 
   const currentFilename =
     activeTab === 'obfuscated'
       ? 'worker-obfuscated.js'
       : activeTab === 'readable'
       ? 'worker.js'
-      : 'wrangler.toml';
+      : activeTab === 'wrangler'
+      ? 'wrangler.toml'
+      : 'README.md';
 
   const handleCopy = async () => {
     try {
@@ -65,7 +68,7 @@ export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
     <div className="space-y-6">
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
             <button
               type="button"
               onClick={() => setActiveTab('obfuscated')}
@@ -75,7 +78,7 @@ export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              نسخه مبهم‌سازی‌شده (XOR + Base64)
+              worker-obfuscated.js (XOR + Base64)
             </button>
             <button
               type="button"
@@ -86,7 +89,7 @@ export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              نسخه خوانا (worker.js)
+              worker.js (نسخه خوانا)
             </button>
             <button
               type="button"
@@ -98,6 +101,17 @@ export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
               }`}
             >
               wrangler.toml
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('readme')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === 'readme'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              README.md
             </button>
           </div>
 
@@ -140,10 +154,16 @@ export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
 
         <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500">
           <span>
-            حجم نسخه خوانا:{' '}
-            <strong className="font-mono tabular-nums text-slate-800">
-              {(bundle.stats.readableBytes / 1024).toFixed(1)} KB
-            </strong>
+            مخزن گیت‌هاب:{' '}
+            <a
+              href="https://github.com/eror-wgd/MagnusProxyOverClouadflare"
+              target="_blank"
+              rel="noopener noreferrer"
+              dir="ltr"
+              className="font-mono text-sky-700 hover:underline"
+            >
+              eror-wgd/MagnusProxyOverClouadflare
+            </a>
           </span>
           <span aria-hidden="true">·</span>
           <span>
@@ -154,18 +174,9 @@ export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            بلوک‌های رمزگذاری XOR/Base64:{' '}
+            بلوک‌های XOR/Base64:{' '}
             <strong className="font-mono tabular-nums text-slate-800">
               {bundle.stats.encryptedChunks}
-            </strong>
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            حالت:{' '}
-            <strong className="text-slate-800">
-              {config.obfuscationMode === 'cf-safe'
-                ? 'CF-Safe (بدون eval، سازگار با کلادفلر)'
-                : 'Full-Envelope XOR'}
             </strong>
           </span>
         </div>
@@ -180,21 +191,20 @@ export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
         </div>
       </div>
 
-      {/* Live XOR / Base64 Verification Box */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div>
           <h3 className="text-sm font-bold text-slate-900">
-            بررسی و راستی‌آزمایی رمزگذاری XOR / Base64
+            بررسی رمزگذاری XOR / Base64
           </h3>
           <p className="text-xs text-slate-500 mt-1">
-            کلید XOR فعلی با طول <span className="font-mono tabular-nums">{bundle.stats.xorKeyLength}</span> بایت رشته‌ها را به فرمت Base64 رمزگذاری می‌کند.
+            کلید XOR فعلی با طول <span className="font-mono tabular-nums">{bundle.stats.xorKeyLength}</span> بایت رشته‌ها را رمزگذاری و در زمان اجرا رمزگشایی می‌کند.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
           <div>
             <label className="block font-semibold text-slate-700 mb-1.5">
-              ورودی تست (متن خام)
+              متن خام
             </label>
             <input
               type="text"
@@ -218,7 +228,7 @@ export const CodeInspectorPanel: React.FC<CodeInspectorPanelProps> = ({
           </div>
           <div>
             <label className="block font-semibold text-slate-700 mb-1.5">
-              رمزگشایی مجدد در ورکر
+              رمزگشایی در ورکر
             </label>
             <input
               type="text"

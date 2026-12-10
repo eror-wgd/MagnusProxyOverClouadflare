@@ -29,8 +29,7 @@ export const SavedVaultPanel: React.FC<SavedVaultPanelProps> = ({
     if (!q) return true;
     return (
       p.label.toLowerCase().includes(q) ||
-      p.config.ipv4Address.toLowerCase().includes(q) ||
-      p.config.ipv6Address.toLowerCase().includes(q) ||
+      p.config.address.toLowerCase().includes(q) ||
       p.config.cfAccountId.toLowerCase().includes(q) ||
       p.config.cfWorkerName.toLowerCase().includes(q)
     );
@@ -43,7 +42,7 @@ export const SavedVaultPanel: React.FC<SavedVaultPanelProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `tg-proxy-vault-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `magnus-vault-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -70,13 +69,12 @@ export const SavedVaultPanel: React.FC<SavedVaultPanelProps> = ({
   };
 
   const handleCopyProxy = async (p: SavedProfile) => {
-    const server = p.config.ipv4Address || p.config.ipv6Address;
     const secret = buildFinalSecret(
       p.config.secretType,
       p.config.secretHex,
       p.config.fakeTlsDomain
     );
-    const { httpsUrl } = buildTelegramProxyLinks(server, p.config.port, secret);
+    const { httpsUrl } = buildTelegramProxyLinks(p.config.address, p.config.port, secret);
     try {
       await navigator.clipboard.writeText(httpsUrl);
       setCopiedId(p.id);
@@ -91,10 +89,10 @@ export const SavedVaultPanel: React.FC<SavedVaultPanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-bold text-slate-900">
-            اطلاعات و توکن‌های ذخیره‌شده قبلی
+            اطلاعات و توکن‌های ذخیره‌شده قبلی (Magnus Vault)
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            ذخیره‌سازی خودکار توکن‌ها، کلیدهای سکرت، آدرس‌های IPv4/IPv6 و تنظیمات ورکر در مرورگر
+            ذخیره‌سازی توکن‌های دیتابیس/ورکر، سکرت‌ها، آدرس‌ها و پورت‌های کلادفلر برای استفاده مجدد
           </p>
         </div>
 
@@ -149,7 +147,7 @@ export const SavedVaultPanel: React.FC<SavedVaultPanelProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="جستجو بر اساس نام، IP یا Account ID..."
+            placeholder="جستجو بر اساس نام، آدرس یا Account ID..."
             className="w-full pr-9 pl-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600"
           />
         </div>
@@ -161,7 +159,7 @@ export const SavedVaultPanel: React.FC<SavedVaultPanelProps> = ({
             هنوز پیکربندی یا توکنی ذخیره نشده است
           </p>
           <p className="text-xs text-slate-500">
-            در بخش پیکربندی روی «ذخیره در لیست قبلی» کلیک کنید تا توکن‌ها و تنظیمات برای استفاده‌های بعدی نگهداری شوند.
+            با ثبت فرم در پیش‌نمایش یا کلیک روی «ذخیره در لیست قبلی»، اطلاعات برای بازیابی سریع نگهداری می‌شوند.
           </p>
         </div>
       ) : filtered.length === 0 ? (
@@ -174,7 +172,7 @@ export const SavedVaultPanel: React.FC<SavedVaultPanelProps> = ({
             <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
               <tr>
                 <th className="py-2.5 px-3 font-semibold">عنوان / ورکر</th>
-                <th className="py-2.5 px-3 font-semibold">آدرس (IPv4 / IPv6)</th>
+                <th className="py-2.5 px-3 font-semibold">آدرس</th>
                 <th className="py-2.5 px-3 font-semibold">پورت</th>
                 <th className="py-2.5 px-3 font-semibold">توکن‌ها (CF / Admin)</th>
                 <th className="py-2.5 px-3 font-semibold">تاریخ</th>
@@ -184,24 +182,17 @@ export const SavedVaultPanel: React.FC<SavedVaultPanelProps> = ({
             <tbody className="divide-y divide-slate-200">
               {filtered.map((item) => {
                 const isRevealed = revealedId === item.id;
-                const addrDisplay =
-                  item.config.addressMode === 'dual'
-                    ? `${item.config.ipv4Address || '—'} · ${item.config.ipv6Address || '—'}`
-                    : item.config.addressMode === 'ipv6'
-                    ? item.config.ipv6Address
-                    : item.config.ipv4Address;
-
                 return (
                   <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3 px-3">
                       <div className="font-semibold text-slate-900">{item.label}</div>
                       <div className="text-[11px] text-slate-500 font-mono">
-                        {item.config.cfWorkerName || 'tg-proxy-deployer'}
+                        {item.config.cfWorkerName || 'magnus-proxy'}
                         {item.deployedUrl ? ` · ${item.deployedUrl}` : ''}
                       </div>
                     </td>
                     <td className="py-3 px-3 font-mono text-slate-700" dir="ltr">
-                      <div className="truncate max-w-[200px]">{addrDisplay || '—'}</div>
+                      <div className="truncate max-w-[200px]">{item.config.address || '—'}</div>
                     </td>
                     <td className="py-3 px-3 font-mono tabular-nums text-slate-800">
                       {item.config.port}

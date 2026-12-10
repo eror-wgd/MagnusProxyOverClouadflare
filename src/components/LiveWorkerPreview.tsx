@@ -1,13 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Check, Copy, Lock, RefreshCw, RotateCcw } from 'lucide-react';
-import { AddressMode, ProxyConfig, SavedProfile, SecretType } from '../types/proxy';
+import {
+  CLOUDFLARE_HTTP_PORTS,
+  CLOUDFLARE_HTTPS_PORTS,
+  CloudflarePort,
+  ProxyConfig,
+  SavedProfile,
+  SecretType,
+} from '../types/proxy';
 import {
   buildFinalSecret,
   buildTelegramProxyLinks,
-  detectAddressKind,
   generateRandomHex,
-  isValidIPv6,
+  isValidCloudflarePort,
 } from '../utils/network';
 
 interface LiveWorkerPreviewProps {
@@ -28,11 +34,9 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
   );
   const [draft, setDraft] = useState<ProxyConfig>(config);
   const [formError, setFormError] = useState<string | null>(null);
-  const [activeStack, setActiveStack] = useState<'ipv4' | 'ipv6'>('ipv4');
   const [qrSvg, setQrSvg] = useState('');
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
-  // Unlock modal state inside simulated Ready Page
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [unlockToken, setUnlockToken] = useState('');
   const [unlockError, setUnlockError] = useState<string | null>(null);
@@ -41,27 +45,15 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
     setDraft(config);
   }, [config]);
 
-  useEffect(() => {
-    if (draft.addressMode === 'ipv6') setActiveStack('ipv6');
-    else if (draft.addressMode === 'ipv4') setActiveStack('ipv4');
-  }, [draft.addressMode]);
-
   const finalSecret = buildFinalSecret(
     draft.secretType,
     draft.secretHex,
     draft.fakeTlsDomain
   );
 
-  const displayServer =
-    draft.addressMode === 'ipv6'
-      ? draft.ipv6Address
-      : draft.addressMode === 'dual' && activeStack === 'ipv6'
-      ? draft.ipv6Address
-      : draft.ipv4Address;
-
   const links = buildTelegramProxyLinks(
-    displayServer || '185.143.234.10',
-    draft.port || 443,
+    draft.address || '185.143.234.10',
+    draft.port,
     finalSecret
   );
 
@@ -103,22 +95,12 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
       setFormError('وارد کردن توکن مدیریت (حداقل ۴ کاراکتر) الزامی است.');
       return;
     }
-
-    if (draft.addressMode === 'ipv4' || draft.addressMode === 'dual') {
-      const k = detectAddressKind(draft.ipv4Address);
-      if (k !== 'ipv4' && k !== 'domain') {
-        setFormError('آدرس IPv4 یا دامنه وارد شده معتبر نیست.');
-        return;
-      }
+    if (!draft.address.trim() || /\s/.test(draft.address.trim())) {
+      setFormError('لطفاً یک آدرس معتبر (IPv4، IPv6 یا دامنه بدون فاصله) وارد کنید.');
+      return;
     }
-    if (draft.addressMode === 'ipv6' || draft.addressMode === 'dual') {
-      if (!isValidIPv6(draft.ipv6Address)) {
-        setFormError('آدرس IPv6 وارد شده معتبر نیست.');
-        return;
-      }
-    }
-    if (!Number.isInteger(draft.port) || draft.port < 1 || draft.port > 65535) {
-      setFormError('پورت باید عددی بین 1 تا 65535 باشد.');
+    if (!isValidCloudflarePort(draft.port)) {
+      setFormError('پورت انتخابی باید جزو پورت‌های مجاز کلادفلر باشد.');
       return;
     }
     if (!/^[0-9a-fA-F]{32}$/.test(draft.secretHex)) {
@@ -143,58 +125,54 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
     setStage('deployer');
   };
 
-  const workerHost = `${(draft.cfWorkerName || 'tg-proxy-deployer').toLowerCase()}.workers.dev`;
+  const workerHost = `${(draft.cfWorkerName || 'magnus-proxy').toLowerCase()}.workers.dev`;
 
   return (
     <div className="space-y-4">
-      {/* Simulator Control Strip */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3 text-xs">
-          <span className="font-semibold text-slate-900">شبیه‌ساز تعاملی ورکر کلادفلر</span>
+          <span className="font-semibold text-slate-900">پیش‌نمایش زنده ورکر Magnus</span>
           <span className="text-slate-300" aria-hidden="true">|</span>
           <span dir="ltr" className="font-mono text-slate-500">
             https://{workerHost}/
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setStage('deployer')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                stage === 'deployer'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              نمای اول: دیپلویر ورکر
-            </button>
-            <button
-              type="button"
-              onClick={() => setStage('ready')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                stage === 'ready'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              نمای نهایی: صفحه پروکسی آماده
-            </button>
-          </div>
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <button
+            type="button"
+            onClick={() => setStage('deployer')}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              stage === 'deployer'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            نمای اول: دیپلویر ورکر
+          </button>
+          <button
+            type="button"
+            onClick={() => setStage('ready')}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              stage === 'ready'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            نمای نهایی: صفحه پروکسی آماده
+          </button>
         </div>
       </div>
 
-      {/* Simulated Browser Viewport */}
       <div className="bg-slate-100/80 border border-slate-200 rounded-xl p-6 md:p-10 min-h-[540px] flex items-center justify-center">
         {stage === 'deployer' ? (
           <div className="w-full max-w-2xl bg-white border border-slate-200 rounded-2xl p-6 md:p-8 space-y-6">
             <div>
               <h3 className="text-lg font-bold text-slate-900">
-                راه‌اندازی دیپلویر پروکسی تلگرام
+                Magnus · دیپلویر پروکسی تلگرام
               </h3>
               <p className="text-xs text-slate-500 mt-1">
-                این نمای اول ورکر کلادفلر است. پس از ثبت اطلاعات، فقط صفحه ساده پروکسی آماده نمایش داده می‌شود.
+                نمای اول ورکر کلادفلر: آدرس دلخواه، پورت کلادفلر، سکرت و در صورت نیاز توکن ساخت دیتابیس یا ویرایش ورکر را ثبت کنید.
               </p>
             </div>
 
@@ -226,77 +204,48 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
                   />
                 </div>
 
-                <div className="md:col-span-2">
+                <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    نوع آدرس
+                    آدرس سرور (IPv4، IPv6 یا دامنه دلخواه)
                   </label>
-                  <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                    {(
-                      [
-                        { id: 'ipv4', label: 'IPv4 / دامنه' },
-                        { id: 'ipv6', label: 'IPv6' },
-                        { id: 'dual', label: 'هر دو (IPv4 + IPv6)' },
-                      ] as Array<{ id: AddressMode; label: string }>
-                    ).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setDraft({ ...draft, addressMode: m.id })}
-                        className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                          draft.addressMode === m.id
-                            ? 'bg-white text-slate-900 shadow-sm'
-                            : 'text-slate-600'
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={draft.address}
+                    onChange={(e) => setDraft({ ...draft, address: e.target.value })}
+                    placeholder="185.143.234.10 یا 2a01:4f8::1"
+                    className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg text-left"
+                    required
+                  />
                 </div>
-
-                {(draft.addressMode === 'ipv4' || draft.addressMode === 'dual') && (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      آدرس IPv4 یا دامنه
-                    </label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={draft.ipv4Address}
-                      onChange={(e) => setDraft({ ...draft, ipv4Address: e.target.value })}
-                      className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg text-left"
-                    />
-                  </div>
-                )}
-
-                {(draft.addressMode === 'ipv6' || draft.addressMode === 'dual') && (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      آدرس IPv6
-                    </label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={draft.ipv6Address}
-                      onChange={(e) => setDraft({ ...draft, ipv6Address: e.target.value })}
-                      className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg text-left"
-                    />
-                  </div>
-                )}
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    پورت
+                    پورت کلادفلر (Cloudflare Port)
                   </label>
-                  <input
-                    type="number"
+                  <select
                     dir="ltr"
                     value={draft.port}
                     onChange={(e) =>
-                      setDraft({ ...draft, port: Number(e.target.value) || 443 })
+                      setDraft({ ...draft, port: Number(e.target.value) as CloudflarePort })
                     }
-                    className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg text-left"
-                  />
+                    className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg bg-white text-left"
+                  >
+                    <optgroup label="HTTPS Ports">
+                      {CLOUDFLARE_HTTPS_PORTS.map((p) => (
+                        <option key={p} value={p}>
+                          {p} (HTTPS)
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="HTTP Ports">
+                      {CLOUDFLARE_HTTP_PORTS.map((p) => (
+                        <option key={p} value={p}>
+                          {p} (HTTP)
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
                 </div>
 
                 <div>
@@ -315,6 +264,21 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
                     <option value="standard">استاندارد</option>
                   </select>
                 </div>
+
+                {draft.secretType === 'ee' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      دامنه Fake-TLS
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={draft.fakeTlsDomain}
+                      onChange={(e) => setDraft({ ...draft, fakeTlsDomain: e.target.value })}
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg text-left"
+                    />
+                  </div>
+                )}
 
                 <div className="md:col-span-2">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -354,6 +318,7 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
                     dir="ltr"
                     value={draft.cfAccountId}
                     onChange={(e) => setDraft({ ...draft, cfAccountId: e.target.value })}
+                    placeholder="اختیاری (برای دیتابیس یا ورکر)"
                     className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg text-left"
                   />
                 </div>
@@ -366,6 +331,7 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
                     dir="ltr"
                     value={draft.cfApiToken}
                     onChange={(e) => setDraft({ ...draft, cfApiToken: e.target.value })}
+                    placeholder="ساخت دیتابیس KV/D1 یا ویرایش ورکر"
                     className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg text-left"
                   />
                 </div>
@@ -381,7 +347,7 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
                 type="submit"
                 className="w-full py-2.5 px-4 bg-sky-600 text-white text-xs font-semibold rounded-lg hover:bg-sky-700 transition-colors cursor-pointer"
               >
-                ثبت و انتشار صفحه پروکسی
+                ثبت و نمایش صفحه نهایی پروکسی
               </button>
             </form>
 
@@ -399,7 +365,7 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
                       <div className="min-w-0">
                         <div className="font-semibold text-slate-800 truncate">{p.label}</div>
                         <div dir="ltr" className="text-[11px] font-mono text-slate-500 truncate">
-                          {(p.config.ipv4Address || p.config.ipv6Address) + ':' + p.config.port}
+                          {p.config.address + ':' + p.config.port}
                         </div>
                       </div>
                       <button
@@ -421,40 +387,12 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
           <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-4">
             <div>
               <h3 className="text-lg font-bold text-slate-900">
-                {draft.proxyName || 'پروکسی آماده تلگرام'}
+                {draft.proxyName || 'Magnus Proxy'}
               </h3>
               <p className="text-xs text-slate-500 mt-1">
-                {activeStack === 'ipv6' ? 'پشتیبانی IPv6' : 'پشتیبانی IPv4'} · پورت{' '}
-                <span className="font-mono tabular-nums">{draft.port}</span>
+                Magnus · پورت کلادفلر <span className="font-mono tabular-nums">{draft.port}</span>
               </p>
             </div>
-
-            {draft.addressMode === 'dual' && (
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setActiveStack('ipv4')}
-                  className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                    activeStack === 'ipv4'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600'
-                  }`}
-                >
-                  نسخه IPv4
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveStack('ipv6')}
-                  className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                    activeStack === 'ipv6'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600'
-                  }`}
-                >
-                  نسخه IPv6
-                </button>
-              </div>
-            )}
 
             <div className="flex justify-center">
               {qrSvg && (
@@ -467,7 +405,7 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
 
             <div className="border border-slate-200 rounded-xl divide-y divide-slate-200 text-right text-xs">
               <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-                <span className="text-slate-500 font-medium">سرور</span>
+                <span className="text-slate-500 font-medium">آدرس</span>
                 <span dir="ltr" className="font-mono text-slate-900 truncate max-w-[190px]">
                   {links.normalizedServer}
                 </span>
@@ -565,7 +503,7 @@ export const LiveWorkerPreview: React.FC<LiveWorkerPreviewProps> = ({
                     احراز هویت برای ویرایش پروکسی
                   </h4>
                   <p className="text-xs text-slate-500">
-                    توکن مدیریت ({draft.adminToken ? 'Admin Token' : 'تنظیم‌شده'}) را وارد کنید تا وارد فرم ویرایش شوید.
+                    توکن مدیریت را وارد کنید تا وارد فرم ویرایش و تاریخچه توکن‌ها شوید.
                   </p>
                   <input
                     type="password"
