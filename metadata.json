@@ -1,0 +1,6 @@
+{
+  "name": "دیپلویر ورکر پروکسی تلگرام",
+  "description": "ساخت، مبهم‌سازی (XOR/Base64) و دیپلوی ورکر کلادفلر برای پروکسی تلگرام با پشتیبانی IPv4 و IPv6 و ذخیره اطلاعات قبلی",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
